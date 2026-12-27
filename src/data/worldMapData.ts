@@ -16,7 +16,17 @@ export interface CampaignWaystop {
   noteEn: string;
   noteNl: string;
   missionId?: string; // If linked to a playable mission
-  isOrigin?: boolean; // e.g., Ur of the Chaldeans, Nineveh, Susa
+  isOrigin?: boolean; // Historical start, transit, or retreat waypoint
+}
+
+export interface EraTerritory {
+  nameEn: string;
+  nameNl: string;
+  color: string;
+  stroke: string;
+  path: string; // SVG path outlining the historical realm
+  labelX: number;
+  labelY: number;
 }
 
 export interface CampaignRoute {
@@ -26,6 +36,8 @@ export interface CampaignRoute {
   tokenEmoji: 'caravan' | 'ark' | 'crown' | 'flame' | 'siege' | 'scroll' | 'banner';
   /** Suggested SVG viewBox [x, y, w, h] when focusing this campaign */
   focusViewBox: [number, number, number, number];
+  /** Era territory overlay key rendered on the parchment map */
+  eraKey: 'patriarchs' | 'exodus' | 'conquest' | 'united' | 'divided' | 'assyria' | 'babylon' | 'persia' | 'empires';
   /** Short journey tagline shown in the atlas header */
   journeyEn: string;
   journeyNl: string;
@@ -35,6 +47,244 @@ export interface CampaignRoute {
 
 export const FULL_WORLD_VIEWBOX: [number, number, number, number] = [0, 0, 1200, 680];
 export const CANAAN_ZOOM_VIEWBOX: [number, number, number, number] = [285, 240, 275, 235];
+
+/** Historical territorial realms painted softly onto the parchment per campaign era */
+export const ERA_TERRITORIES: Record<CampaignRoute['eraKey'], EraTerritory[]> = {
+  patriarchs: [
+    {
+      nameEn: 'SUMER & UR',
+      nameNl: 'SUMER & UR',
+      color: 'rgba(196, 134, 52, 0.20)',
+      stroke: 'rgba(148, 86, 22, 0.55)',
+      path: 'M 810 340 Q 875 315 955 378 Q 1005 435 985 505 Q 920 515 865 462 Q 795 415 810 340 Z',
+      labelX: 902,
+      labelY: 422,
+    },
+    {
+      nameEn: 'LAND OF CANAAN',
+      nameNl: 'LAND KANAÄN',
+      color: 'rgba(104, 152, 68, 0.22)',
+      stroke: 'rgba(66, 108, 38, 0.52)',
+      path: 'M 378 278 Q 436 272 448 318 Q 446 392 436 446 Q 372 456 344 416 Q 358 348 378 278 Z',
+      labelX: 400,
+      labelY: 368,
+    },
+    {
+      nameEn: 'MIDDLE KINGDOM EGYPT',
+      nameNl: 'EGYPTE (MIDDENRIJK)',
+      color: 'rgba(202, 162, 68, 0.22)',
+      stroke: 'rgba(148, 112, 34, 0.52)',
+      path: 'M 90 434 Q 178 426 232 452 L 222 650 L 90 650 Z',
+      labelX: 148,
+      labelY: 572,
+    },
+  ],
+  exodus: [
+    {
+      nameEn: 'NEW KINGDOM EGYPT',
+      nameNl: 'EGYPTE (NIEUWE RIJK)',
+      color: 'rgba(212, 168, 62, 0.24)',
+      stroke: 'rgba(156, 114, 28, 0.6)',
+      path: 'M 80 432 Q 190 426 244 468 L 240 655 L 80 655 Z',
+      labelX: 152,
+      labelY: 558,
+    },
+    {
+      nameEn: 'PROMISED LAND',
+      nameNl: 'BELOOFDE LAND',
+      color: 'rgba(84, 156, 78, 0.22)',
+      stroke: 'rgba(54, 112, 48, 0.55)',
+      path: 'M 380 278 Q 446 276 452 330 Q 450 408 432 448 Q 368 452 344 414 Q 360 342 380 278 Z',
+      labelX: 402,
+      labelY: 362,
+    },
+  ],
+  conquest: [
+    {
+      nameEn: 'TWELVE TRIBES OF ISRAEL',
+      nameNl: 'TWAALF STAMMEN VAN ISRAËL',
+      color: 'rgba(66, 168, 88, 0.22)',
+      stroke: 'rgba(38, 118, 56, 0.62)',
+      path: 'M 384 276 Q 442 272 454 328 Q 450 402 426 446 Q 378 450 362 414 Q 374 342 384 276 Z',
+      labelX: 416,
+      labelY: 356,
+    },
+    {
+      nameEn: 'PHILISTIA',
+      nameNl: 'FILISTEA',
+      color: 'rgba(186, 72, 62, 0.22)',
+      stroke: 'rgba(142, 44, 38, 0.62)',
+      path: 'M 342 414 Q 354 374 374 372 Q 384 398 372 426 Q 352 432 342 414 Z',
+      labelX: 358,
+      labelY: 404,
+    },
+  ],
+  united: [
+    {
+      nameEn: 'UNITED KINGDOM OF ISRAEL',
+      nameNl: 'VERENIGD KONINKRIJK ISRAËL',
+      color: 'rgba(224, 174, 52, 0.26)',
+      stroke: 'rgba(166, 118, 18, 0.72)',
+      path: 'M 382 268 Q 448 258 468 312 Q 462 416 420 468 Q 362 478 346 424 Q 366 342 382 268 Z',
+      labelX: 412,
+      labelY: 364,
+    },
+    {
+      nameEn: 'PHILISTINE COAST',
+      nameNl: 'FILISTIJNSE KUST',
+      color: 'rgba(186, 68, 58, 0.22)',
+      stroke: 'rgba(138, 42, 34, 0.58)',
+      path: 'M 342 414 Q 352 372 374 370 Q 382 396 370 422 Z',
+      labelX: 358,
+      labelY: 400,
+    },
+    {
+      nameEn: 'ARAM-DAMASCUS',
+      nameNl: 'ARAM-DAMASCUS',
+      color: 'rgba(116, 134, 168, 0.20)',
+      stroke: 'rgba(72, 92, 128, 0.55)',
+      path: 'M 438 232 Q 518 228 536 286 Q 512 326 456 312 Q 436 276 438 232 Z',
+      labelX: 490,
+      labelY: 266,
+    },
+  ],
+  divided: [
+    {
+      nameEn: 'KINGDOM OF ISRAEL (NORTH)',
+      nameNl: 'NOORDRIJK ISRAËL',
+      color: 'rgba(224, 112, 54, 0.23)',
+      stroke: 'rgba(168, 68, 24, 0.65)',
+      path: 'M 384 276 Q 444 274 452 322 Q 446 364 422 368 Q 378 366 372 332 Z',
+      labelX: 414,
+      labelY: 318,
+    },
+    {
+      nameEn: 'KINGDOM OF JUDAH',
+      nameNl: 'KONINKRIJK JUDA',
+      color: 'rgba(74, 136, 206, 0.23)',
+      stroke: 'rgba(42, 88, 152, 0.65)',
+      path: 'M 374 370 Q 422 368 430 398 Q 422 444 372 448 Q 354 424 374 370 Z',
+      labelX: 396,
+      labelY: 418,
+    },
+    {
+      nameEn: 'ARAM-DAMASCUS',
+      nameNl: 'ARAM-DAMASCUS',
+      color: 'rgba(128, 108, 156, 0.20)',
+      stroke: 'rgba(84, 68, 114, 0.55)',
+      path: 'M 442 232 Q 524 226 544 288 Q 512 326 454 308 Z',
+      labelX: 494,
+      labelY: 268,
+    },
+  ],
+  assyria: [
+    {
+      nameEn: 'NEO-ASSYRIAN EMPIRE',
+      nameNl: 'NIEUW-ASSYRISCHE RIJK',
+      color: 'rgba(196, 52, 48, 0.22)',
+      stroke: 'rgba(148, 28, 26, 0.68)',
+      path: 'M 520 96 Q 748 76 882 146 Q 912 244 854 318 Q 684 286 558 232 Q 456 268 430 338 Q 408 268 446 176 Z',
+      labelX: 730,
+      labelY: 162,
+    },
+    {
+      nameEn: 'JUDAH (BESIEGED)',
+      nameNl: 'JUDA (BELEGERD)',
+      color: 'rgba(66, 132, 208, 0.26)',
+      stroke: 'rgba(38, 86, 156, 0.72)',
+      path: 'M 366 374 Q 424 370 432 406 Q 420 448 366 446 Q 352 418 366 374 Z',
+      labelX: 396,
+      labelY: 422,
+    },
+  ],
+  babylon: [
+    {
+      nameEn: 'NEO-BABYLONIAN EMPIRE',
+      nameNl: 'NIEUW-BABYLONISCHE RIJK',
+      color: 'rgba(124, 66, 174, 0.22)',
+      stroke: 'rgba(86, 38, 132, 0.68)',
+      path: 'M 448 168 Q 624 114 786 206 Q 928 318 984 484 Q 876 502 798 416 Q 644 334 446 376 Q 418 286 448 168 Z',
+      labelX: 780,
+      labelY: 318,
+    },
+    {
+      nameEn: 'JUDAH',
+      nameNl: 'JUDA',
+      color: 'rgba(66, 132, 208, 0.26)',
+      stroke: 'rgba(38, 86, 156, 0.68)',
+      path: 'M 366 374 Q 424 370 432 406 Q 420 448 366 446 Q 352 418 366 374 Z',
+      labelX: 396,
+      labelY: 422,
+    },
+  ],
+  persia: [
+    {
+      nameEn: 'PERSIAN ACHAEMENID EMPIRE',
+      nameNl: 'PERZISCHE WERELDRIJK',
+      color: 'rgba(32, 158, 150, 0.18)',
+      stroke: 'rgba(20, 114, 108, 0.58)',
+      path: 'M 432 128 Q 748 76 1168 238 L 1168 518 Q 1004 510 886 462 Q 664 388 438 416 Q 406 292 432 128 Z',
+      labelX: 938,
+      labelY: 266,
+    },
+    {
+      nameEn: 'YEHUD (JERUSALEM)',
+      nameNl: 'JEHUD (JERUZALEM)',
+      color: 'rgba(232, 186, 64, 0.30)',
+      stroke: 'rgba(176, 128, 22, 0.78)',
+      path: 'M 378 368 Q 422 366 428 398 Q 418 424 378 420 Z',
+      labelX: 402,
+      labelY: 432,
+    },
+  ],
+  empires: [
+    {
+      nameEn: 'EGYPT',
+      nameNl: 'EGYPTE',
+      color: 'rgba(218, 174, 58, 0.22)',
+      stroke: 'rgba(162, 122, 26, 0.62)',
+      path: 'M 76 432 Q 192 424 238 468 L 234 656 L 76 656 Z',
+      labelX: 150,
+      labelY: 562,
+    },
+    {
+      nameEn: 'ASSYRIA',
+      nameNl: 'ASSYRIË',
+      color: 'rgba(198, 56, 52, 0.20)',
+      stroke: 'rgba(148, 30, 28, 0.60)',
+      path: 'M 632 94 Q 828 86 882 184 Q 856 266 728 242 Q 624 196 632 94 Z',
+      labelX: 774,
+      labelY: 146,
+    },
+    {
+      nameEn: 'BABYLONIA',
+      nameNl: 'BABYLONIË',
+      color: 'rgba(124, 66, 174, 0.20)',
+      stroke: 'rgba(86, 38, 132, 0.60)',
+      path: 'M 756 286 Q 906 292 982 478 Q 886 502 802 426 Q 736 362 756 286 Z',
+      labelX: 856,
+      labelY: 416,
+    },
+    {
+      nameEn: 'PERSIA',
+      nameNl: 'PERZIË',
+      color: 'rgba(32, 158, 150, 0.20)',
+      stroke: 'rgba(20, 114, 108, 0.60)',
+      path: 'M 946 218 Q 1124 246 1178 446 L 1166 534 Q 1036 504 988 426 Q 934 328 946 218 Z',
+      labelX: 1088,
+      labelY: 356,
+    },
+    {
+      nameEn: 'ARAM',
+      nameNl: 'ARAM',
+      color: 'rgba(98, 128, 178, 0.20)',
+      stroke: 'rgba(58, 84, 132, 0.58)',
+      path: 'M 432 178 Q 564 156 592 246 Q 536 312 446 306 Z',
+      labelX: 506,
+      labelY: 238,
+    },
+  ],
+};
 
 /** Permanent cartographic cities & landmarks inked on the parchment map */
 export const MAP_LANDMARKS: MapLandmark[] = [
@@ -66,13 +316,14 @@ export const MAP_LANDMARKS: MapLandmark[] = [
   { id: 'susa', x: 1038, y: 408, nameEn: 'Susa (Shushan)', nameNl: 'Susan', tier: 'major', region: 'persia' },
 ];
 
-/** All 12 Campaigns mapped geographically across the Ancient Near East */
+/** All 12 Campaigns mapped geographically with full historical routes, origins, marches & territories */
 export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
   1: {
     campaignId: 1,
     color: '#d96b1f',
     accentColor: '#ffe9ad',
     tokenEmoji: 'caravan',
+    eraKey: 'patriarchs',
     focusViewBox: [85, 55, 975, 550],
     journeyEn: 'Ur of the Chaldeans → Euphrates → Haran → Canaan (Promised Land) → Egypt',
     journeyNl: 'Ur der Chaldeeën → Eufraat → Haran → Kanaän (Beloofde Land) → Egypte',
@@ -145,7 +396,7 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
         y: 370,
         missionId: 'c1_m5',
         labelEn: 'Bethel (Jacob’s Ladder)',
-        labelNl: 'Betel (Ladders van Jakob)',
+        labelNl: 'Betel (Ladder van Jakob)',
         noteEn: 'Jacob sets up a stone pillar at Bethel and reconciles with Esau on his return from Haran.',
         noteNl: 'Jakob richt een gedenksteen op bij Betel en verzoent zich met Esau.',
       },
@@ -175,9 +426,10 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
     color: '#2588c9',
     accentColor: '#d9f4ff',
     tokenEmoji: 'ark',
-    focusViewBox: [110, 320, 420, 300],
-    journeyEn: 'Pi-Ramesses → Red Sea → Wilderness of Sinai → Kadesh-Barnea → Plains of Moab',
-    journeyNl: 'Pitom & Raämses → Schelfzee → Sinaï-woestijn → Kades-Barnea → Vlakten van Moab',
+    eraKey: 'exodus',
+    focusViewBox: [105, 325, 425, 305],
+    journeyEn: 'Pi-Ramesses → Red Sea → Mt. Sinai → Kadesh-Barnea → Detour around Edom → Plains of Moab',
+    journeyNl: 'Pitom & Raämses → Schelfzee → Berg Sinaï → Kades-Barnea → Omweg langs Edom → Vlakten van Moab',
     stops: [
       {
         x: 190,
@@ -243,6 +495,15 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
         noteNl: 'Twaalf verspieders verkennen Kanaän; Jozua en Kaleb roepen op tot geloof.',
       },
       {
+        x: 368,
+        y: 506,
+        isOrigin: true,
+        labelEn: 'Wilderness Detour around Edom',
+        labelNl: '40-Jarige Omweg langs Edom',
+        noteEn: 'Denied passage through Edom, Israel circles south by Ezion-Geber and marches north along the King’s Highway.',
+        noteNl: 'Edom weigert doortocht; Israël trekt zuidwaarts langs Ezeon-Geber en via de Koningsweg omhoog.',
+      },
+      {
         x: 444,
         y: 386,
         missionId: 'c2_m8',
@@ -259,12 +520,22 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
     color: '#2f9e44',
     accentColor: '#e2ffe7',
     tokenEmoji: 'ark',
+    eraKey: 'conquest',
     focusViewBox: CANAAN_ZOOM_VIEWBOX,
-    journeyEn: 'Jordan Crossing → Jericho → Hill Country → Hazor → Jezreel Valley (Judges)',
-    journeyNl: 'Jordaanovertocht → Jericho → Heuvelland → Hazor → Vlakte van Jizreël',
+    journeyEn: 'Shittim Camp → Jordan Crossing → Jericho → Hill Country → Hazor → Jezreel Valley → Shiloh',
+    journeyNl: 'Kamp te Sittim → Jordaanovertocht → Jericho → Bergland → Hazor → Jizreël → Silo',
     stops: [
       {
-        x: 434,
+        x: 448,
+        y: 386,
+        isOrigin: true,
+        labelEn: 'Shittim (East of Jordan)',
+        labelNl: 'Sittim (Oostelijke Jordaan-oever)',
+        noteEn: 'Joshua sends two spies into Jericho and prepares the tribes for the river crossing.',
+        noteNl: 'Jozua zendt twee verspieders naar Jericho en maakt het volk klaar voor de overtocht.',
+      },
+      {
+        x: 432,
         y: 384,
         missionId: 'c3_m1',
         labelEn: 'Jordan Crossing & Gilgal',
@@ -343,10 +614,20 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
     color: '#d98a4a',
     accentColor: '#ffe3c4',
     tokenEmoji: 'crown',
+    eraKey: 'united',
     focusViewBox: CANAAN_ZOOM_VIEWBOX,
-    journeyEn: 'Mizpah → Aphek → Jabesh-Gilead → Valley of Elah (Goliath) → Adullam → Jerusalem',
-    journeyNl: 'Mizpa → Afek → Jabes-Gilead → Dal van Ela (Goliat) → Adullam → Jeruzalem',
+    journeyEn: 'Shiloh → Mizpah → Jabesh-Gilead → Valley of Elah (Goliath) → Adullam → Hebron → Jerusalem',
+    journeyNl: 'Silo → Mizpa → Jabes-Gilead → Dal van Ela (Goliat) → Adullam → Hebron → Jeruzalem',
     stops: [
+      {
+        x: 406,
+        y: 358,
+        isOrigin: true,
+        labelEn: 'Shiloh (Young Samuel Called)',
+        labelNl: 'Silo (Roeping van Samuël)',
+        noteEn: 'In the old Tabernacle at Shiloh, the boy Samuel hears the voice of the LORD.',
+        noteNl: 'In het heiligdom te Silo hoort de jonge Samuël de stem van de HEERE.',
+      },
       {
         x: 400,
         y: 378,
@@ -411,6 +692,15 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
         noteNl: 'Snelle achtervolging in de Negev om gevangenen te bevrijden.',
       },
       {
+        x: 394,
+        y: 410,
+        isOrigin: true,
+        labelEn: 'Hebron (David Crowned King)',
+        labelNl: 'Hebron (David tot Koning Gezalfd)',
+        noteEn: 'For seven years David reigns in Hebron until all twelve tribes unite behind him.',
+        noteNl: 'Zeven jaar regeert David te Hebron totdat alle twaalf stammen hem koning maken.',
+      },
+      {
         x: 404,
         y: 386,
         missionId: 'c4_m8',
@@ -427,16 +717,35 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
     color: '#c98a18',
     accentColor: '#fff9d6',
     tokenEmoji: 'crown',
-    focusViewBox: [260, 250, 310, 290],
-    journeyEn: 'Jerusalem Temple → Red Sea Trade (Ezion-Geber) → Division at Shechem → Bethel & Dan',
-    journeyNl: 'Tempel in Jeruzalem → Handelsvloot (Ezeon-Geber) → Scheuring te Sichem → Betel & Dan',
+    eraKey: 'united',
+    focusViewBox: [220, 240, 355, 315],
+    journeyEn: 'Tyre Timber Fleet → Jerusalem Temple → Ezion-Geber (Sheba) → Shechem Split → Shishak Invasion → Dan',
+    journeyNl: 'Cederhout uit Tyrus → Tempel Jeruzalem → Ezeon-Geber (Saba) → Scheuring Sichem → Inval Sisak → Dan',
     stops: [
+      {
+        x: 390,
+        y: 288,
+        isOrigin: true,
+        labelEn: 'Tyre (Lebanon Cedar Alliance)',
+        labelNl: 'Tyrus (Cederhout van Hiram)',
+        noteEn: 'King Hiram floats cedar logs from Lebanon down the coast to Joppa for Solomon’s Temple.',
+        noteNl: 'Koning Hiram verscheept cederhout uit de Libanon langs de kust voor de Tempelbouw.',
+      },
       { x: 404, y: 386, missionId: 'c5_m1', labelEn: 'Throne of Solomon (Jerusalem)', labelNl: 'Troon van Salomo (Jeruzalem)', noteEn: 'Solomon prays for wisdom and establishes peace across the United Kingdom.', noteNl: 'Salomo vraagt om wijsheid en vestigt het bestuur.' },
       { x: 408, y: 382, missionId: 'c5_m2', labelEn: 'Mount Moriah (First Temple)', labelNl: 'Berg Moria (Eerste Tempel)', noteEn: 'Cedar rafts from Tyre build the glorious First Temple of Solomon.', noteNl: 'Cederhout uit Tyrus voor de bouw van het Huis van de HEERE.' },
       { x: 352, y: 512, missionId: 'c5_m3', labelEn: 'Ezion-Geber (Sheba Trade)', labelNl: 'Ezeon-Geber (Handel met Saba)', noteEn: 'Red Sea fleet and Arabian spice caravans bring gold from Ophir and Sheba.', noteNl: 'Handelskaravanen en vloot naar Ofir en de koningin van Saba.' },
       { x: 404, y: 390, missionId: 'c5_m4', labelEn: 'Dedication of the Temple', labelNl: 'Wijding van de Tempel', noteEn: 'The glory cloud fills the sanctuary at the climax of Israel’s Golden Age.', noteNl: 'De heerlijkheid van de HEERE vervult de voltooide Tempel.' },
       { x: 406, y: 352, missionId: 'c5_m5', labelEn: 'Assembly at Shechem', labelNl: 'Raad te Sichem', noteEn: 'Rehoboam’s harsh words split the ten northern tribes from the House of David.', noteNl: 'De spanning tussen noord en zuid barst open bij Sichem.' },
       { x: 398, y: 374, missionId: 'c5_m6', labelEn: 'Judah’s Border Fortresses', labelNl: 'Grenssteden van Juda', noteEn: 'Fortifying the hill cities between rival Israel and Judah.', noteNl: 'Versterken van de zuidelijke grensvestingen.' },
+      {
+        x: 248,
+        y: 448,
+        isOrigin: true,
+        labelEn: 'Pharaoh Shishak Marches North',
+        labelNl: 'Farao Sisak trekt uit Egypte op',
+        noteEn: 'Sensing the divided kingdom’s weakness, Egyptian chariot armies cross Sinai into Judah.',
+        noteNl: 'Farao Sisak ziet de verdeeldheid en stuurt een strijdwagenleger via de Sinaï noordwaarts.',
+      },
       { x: 374, y: 406, missionId: 'c5_m7', labelEn: 'Shishak’s Invasion (Shephelah)', labelNl: 'Inval van Farao Sisak', noteEn: 'Egyptian chariot armies march north through the foothills toward Jerusalem.', noteNl: 'Farao Sisak rukt op door de Sefela richting Jeruzalem.' },
       { x: 428, y: 280, missionId: 'c5_m8', labelEn: 'Golden Calves of Bethel & Dan', labelNl: 'Kalveren van Betel & Dan', noteEn: 'Jeroboam sets up rival shrines in the North, testing the Covenant Track.', noteNl: 'Jerobeam richt rivaliserende altaren op in het Noordrijk.' },
     ],
@@ -447,10 +756,20 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
     color: '#ef6a3b',
     accentColor: '#ffd4c2',
     tokenEmoji: 'flame',
-    focusViewBox: [305, 225, 250, 210],
-    journeyEn: 'Zarephath → Mount Carmel (Fire from Heaven) → Samaria → Damascus → Dothan → Jezreel',
-    journeyNl: 'Zarfath → Berg Karmel (Vuur uit de Hemel) → Samaria → Damascus → Dothan → Jizreël',
+    eraKey: 'divided',
+    focusViewBox: [300, 225, 255, 220],
+    journeyEn: 'Gilead (Tishbe) → Zarephath → Mt. Carmel (Fire!) → Samaria → Damascus → Dothan → Jezreel',
+    journeyNl: 'Gilead (Tisbe) → Zarfath → Berg Karmel (Vuur!) → Samaria → Damascus → Dothan → Jizreël',
     stops: [
+      {
+        x: 444,
+        y: 344,
+        isOrigin: true,
+        labelEn: 'Tishbe & Brook Cherith (Gilead)',
+        labelNl: 'Tisbe & Beek Krith (Gilead)',
+        noteEn: 'Elijah the Tishbite emerges from east of the Jordan, fed by ravens as drought begins.',
+        noteNl: 'Elia uit Gilead verkondigt droogte en wordt door raven gevoed aan de beek Krith.',
+      },
       { x: 392, y: 278, missionId: 'c6_m1', labelEn: 'Zarephath (The Great Drought)', labelNl: 'Zarfath (De Grote Droogte)', noteEn: 'Three years without rain across the northern kingdom.', noteNl: 'Drie jaar droogte terwijl waterbronnen opdrogen.' },
       { x: 378, y: 324, missionId: 'c6_m2', labelEn: 'Mount Carmel (Elijah vs. Baal)', labelNl: 'Berg Karmel (Elia vs. Baäl)', noteEn: 'Elijah rebuilds the altar of the LORD and calls down fire from heaven!', noteNl: 'Elia herstelt het altaar en roept het Vuur van de Karmel af!' },
       { x: 398, y: 342, missionId: 'c6_m3', labelEn: 'Gates of Samaria', labelNl: 'Poorten van Samaria', noteEn: 'Ben-Hadad of Aram-Damascus besieges the northern capital.', noteNl: 'Ben-Hadad en 32 koningen belegeren Samaria.' },
@@ -464,12 +783,13 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
 
   7: {
     campaignId: 7,
-    color: '#d9534f',
+    color: '#d94844',
     accentColor: '#ffd4d2',
     tokenEmoji: 'siege',
-    focusViewBox: [260, 80, 620, 410],
-    journeyEn: 'Nineveh (Assyria) → Fall of Samaria (722) → Siege of Lachish → Jerusalem 701 BC',
-    journeyNl: 'Ninevé (Assyrië) → Val van Samaria (722) → Beleg van Lachis → Jeruzalem 701 v.Chr.',
+    eraKey: 'assyria',
+    focusViewBox: [265, 78, 620, 415],
+    journeyEn: 'Nineveh (Assyria) → Carchemish → Fall of Samaria (722) → Lachish → Jerusalem 701 → Retreat to Nineveh',
+    journeyNl: 'Ninevé (Assyrië) → Karkemis → Val van Samaria (722) → Lachis → Jeruzalem 701 → Aftocht naar Ninevé',
     stops: [
       {
         x: 792,
@@ -495,7 +815,16 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
       { x: 372, y: 408, missionId: 'c7_m4', labelEn: 'Siege of Lachish', labelNl: 'Beleg van Lachis', noteEn: 'Sennacherib builds a massive siege ramp against Judah’s second strongest fortress.', noteNl: 'Assyrische belegeringswal tegen de vesting Lachis in de Sefela.' },
       { x: 410, y: 388, missionId: 'c7_m5', labelEn: 'The Siloam Tunnel', labelNl: 'De Siloam-tunnel', noteEn: 'Stonecutters carve 533 meters through bedrock to secure Jerusalem’s water supply.', noteNl: 'Steenhouwers hakken de watertunnel van de Gihonbron naar binnen de muren.' },
       { x: 400, y: 390, missionId: 'c7_m6', labelEn: 'Rabshakeh at the Gate', labelNl: 'Woorden van Rabsake', noteEn: 'Assyrian psychological warfare before the Broad Wall; Isaiah counsels quiet faith.', noteNl: 'Psychologische oorlog voor de poort; het volk luistert naar Jesaja.' },
-      { x: 404, y: 386, missionId: 'c7_m7', labelEn: 'Jerusalem 701 BC (Deliverance)', labelNl: 'Jeruzalem 701 (Verlossing)', noteEn: 'The Night of Judgment breaks Sennacherib’s host; Assyria retreats to Nineveh!', noteNl: 'In de nacht van verlossing breekt het beleg en keert Sanherib terug naar Ninevé.' },
+      { x: 404, y: 386, missionId: 'c7_m7', labelEn: 'Jerusalem 701 BC (Deliverance)', labelNl: 'Jeruzalem 701 (Verlossing)', noteEn: 'The Night of Judgment breaks Sennacherib’s host; Jerusalem stands unbroken!', noteNl: 'In de nacht van verlossing breekt het beleg en blijft Jeruzalem staan!' },
+      {
+        x: 786,
+        y: 184,
+        isOrigin: true,
+        labelEn: 'Sennacherib Retreats to Nineveh',
+        labelNl: 'Sanheribs Aftocht naar Ninevé',
+        noteEn: 'Broken outside the walls of Zion, the Assyrian king withdraws east back across the Euphrates to Nineveh.',
+        noteNl: 'Verslagen voor de poorten van Sion trekt het Assyrische leger terug naar Ninevé.',
+      },
     ],
   },
 
@@ -504,6 +833,7 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
     color: '#7b3fa8',
     accentColor: '#ebd9ff',
     tokenEmoji: 'scroll',
+    eraKey: 'babylon',
     focusViewBox: [130, 90, 810, 460],
     journeyEn: 'Jerusalem → Megiddo → Euphrates Exile March to Babylon → Siege of 586 BC → Egypt Remnant',
     journeyNl: 'Jeruzalem → Megiddo → Ballingschap langs Eufraat naar Babel → Val van 586 → Egypte',
@@ -512,6 +842,7 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
       { x: 396, y: 328, missionId: 'c8_m2', labelEn: 'Battle of Megiddo (609 BC)', labelNl: 'Slag bij Megiddo', noteEn: 'Pharaoh Necho marches north through Jezreel; Josiah intercepts him.', noteNl: 'Farao Necho trekt noordwaarts door de vlakte van Jizreël.' },
       { x: 642, y: 186, isOrigin: true, labelEn: 'Exile Road along the Euphrates', labelNl: 'Ballingschapsroute langs de Eufraat', noteEn: 'Captives from Judah are marched north through Syria and down the Euphrates valley to Babylon.', noteNl: 'Gevangenen uit Juda worden via het noorden langs de Eufraat naar Babel gevoerd.' },
       { x: 848, y: 368, missionId: 'c8_m3', labelEn: 'First Deportation to Babylon', labelNl: 'Eerste Wegvoering naar Babel', noteEn: 'Daniel and the Judean youths are brought to Nebuchadnezzar’s royal court in Babylon.', noteNl: 'Daniël en de ballingen komen aan aan het hof van Nebukadnezar in Babel.' },
+      { x: 520, y: 248, isOrigin: true, labelEn: 'Nebuchadnezzar Marches West', labelNl: 'Nebukadnezar Rukt Westwaarts Op', noteEn: 'Babylon’s imperial army returns through Aram to lay final siege to rebellious Jerusalem.', noteNl: 'Het Babylonische leger trekt opnieuw door Aram richting Jeruzalem.' },
       { x: 406, y: 382, missionId: 'c8_m4', labelEn: 'Jeremiah’s Scroll (Jerusalem)', labelNl: 'Jojakim & de Boekrol', noteEn: 'King Jehoiakim burns the prophet’s scroll while Babylon’s shadow closes in.', noteNl: 'De koning verbrandt de boekrol; Jeremia dicteert haar opnieuw.' },
       { x: 400, y: 390, missionId: 'c8_m5', labelEn: 'Siege of 588 BC', labelNl: 'Beleg van 588', noteEn: 'Nebuchadnezzar encircles Jerusalem in famine and thirst.', noteNl: 'Nebukadnezar omsingelt Jeruzalem tijdens honger en watergebrek.' },
       { x: 404, y: 388, missionId: 'c8_m6', labelEn: 'Fall of Jerusalem (586 BC)', labelNl: 'Val van 586', noteEn: 'The walls are breached and the Temple burns — yet the promise of 70 years endures.', noteNl: 'De stad valt, maar de belofte van toekomst en terugkeer blijft staan.' },
@@ -525,6 +856,7 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
     color: '#1b9e96',
     accentColor: '#d4fffc',
     tokenEmoji: 'scroll',
+    eraKey: 'persia',
     focusViewBox: [260, 70, 860, 470],
     journeyEn: 'Babylon & Susa (Persia) → Cyrus’ Decree → Return along Euphrates → Rebuilding Jerusalem!',
     journeyNl: 'Babel & Susan (Perzië) → Cyrus-decreet → Terugkeer langs Eufraat → Herbouw van Jeruzalem!',
@@ -552,17 +884,20 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
 
   10: {
     campaignId: 10,
-    color: '#c7a44b',
+    color: '#c7922e',
     accentColor: '#fff0c4',
     tokenEmoji: 'banner',
+    eraKey: 'empires',
     focusViewBox: FULL_WORLD_VIEWBOX,
     journeyEn: 'Empires of the Ancient Near East: Egypt · Philistia · Midian · Aram · Assyria · Babylon · Persia',
     journeyNl: 'Grootmachten van het Nabije Oosten: Egypte · Filistea · Midian · Aram · Assyrië · Babel · Perzië',
     stops: [
+      { x: 162, y: 520, isOrigin: true, labelEn: 'Memphis (Pharaoh’s Capital)', labelNl: 'Memfis (Hoofdstad van Farao)', noteEn: 'From the banks of the Nile, Pharaoh Necho musters his war chariots to march north.', noteNl: 'Vanuit Memfis verzamelt Farao Necho zijn strijdwagens voor de mars naar het noorden.' },
       { x: 396, y: 328, missionId: 'c10_m1', labelEn: 'Egypt: Pharaoh at Megiddo', labelNl: 'Egypte: Farao bij Megiddo', noteEn: 'Command Egyptian war chariots and Medjay archers marching north.', noteNl: 'Speel als Egypte door de vlakte van Jizreël.' },
       { x: 356, y: 402, missionId: 'c10_m2', labelEn: 'Philistia: The Pentapolis', labelNl: 'Filistea: De Pentapolis', noteEn: 'Defend the five coastal strongholds with Goliath and iron forges.', noteNl: 'Verdedig de vijf kuststeden en het smidsmonopolie.' },
       { x: 388, y: 486, missionId: 'c10_m3', labelEn: 'Midian: Desert Camel Swarm', labelNl: 'Midian: Kameelzwerm', noteEn: 'Lightning oasis raids across the southern wilderness.', noteNl: 'Razendsnelle kameelraids vanuit de woestijn.' },
       { x: 478, y: 278, missionId: 'c10_m4', labelEn: 'Aram: Chariots of Damascus', labelNl: 'Aram: Wagens van Damascus', noteEn: 'Ben-Hadad’s chariot corps sweeps down from Syria.', noteNl: 'Wagenstorm vanuit Damascus.' },
+      { x: 792, y: 168, isOrigin: true, labelEn: 'Nineveh (Assyrian Siege Train)', labelNl: 'Ninevé (Assyrische Oorlogsmachine)', noteEn: 'Sanherib marches out of Nineveh with iron siege rams toward Judah’s foothills.', noteNl: 'Sanheribs belegeringstrein vertrekt uit Ninevé richting de vestingen van Juda.' },
       { x: 372, y: 408, missionId: 'c10_m5', labelEn: 'Assyria: Siege Ramp of Lachish', labelNl: 'Assyrië: Belegeringswal Lachis', noteEn: 'Command Sennacherib’s imperial siege rams against Judah.', noteNl: 'Assyrische stormrammen voor de dubbele poort.' },
       { x: 848, y: 368, missionId: 'c10_m6', labelEn: 'Babylon: Ishtar Gate Wonder', labelNl: 'Babel: Pracht van Isjtarpoort', noteEn: 'Build the blue-glazed glory of Nebuchadnezzar’s Babylon.', noteNl: 'Bouw het wereldwonder langs de Eufraat.' },
       { x: 1038, y: 408, missionId: 'c10_m7', labelEn: 'Persia: The Royal Road (Susa)', labelNl: 'Perzië: Koningsweg (Susan)', noteEn: 'Unite 127 provinces with Cyrus’ Immortals and imperial Favor.', noteNl: 'Verenig het rijk langs de Perzische Koningsweg.' },
@@ -572,12 +907,13 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
 
   11: {
     campaignId: 11,
-    color: '#e89c58',
+    color: '#e07a32',
     accentColor: '#ffe7d1',
     tokenEmoji: 'banner',
+    eraKey: 'divided',
     focusViewBox: CANAAN_ZOOM_VIEWBOX,
-    journeyEn: 'Standalone Hero Chronicles across the Promised Land (Hebron to Samaria)',
-    journeyNl: 'Helden-Kronieken door het hele Beloofde Land (Hebron tot Samaria)',
+    journeyEn: 'Hero Chronicles across the Promised Land: Hebron → Michmash → Bethlehem → Beracha → Samaria',
+    journeyNl: 'Helden-Kronieken door het Beloofde Land: Hebron → Michmas → Bethlehem → Beracha → Samaria',
     stops: [
       { x: 394, y: 410, missionId: 'c11_m1', labelEn: 'Caleb Takes Hebron', labelNl: 'Kaleb verovert Hebron', noteEn: '"Give me this hill country!"', noteNl: '"Geef mij dit bergland!"' },
       { x: 410, y: 376, missionId: 'c11_m2', labelEn: 'Jonathan at Michmash', labelNl: 'Jonatan bij Michmas', noteEn: 'Daring cliffside strike with armor-bearer.', noteNl: 'Steile pasaanval op de wachtpost.' },
@@ -592,12 +928,13 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
 
   12: {
     campaignId: 12,
-    color: '#ffd166',
+    color: '#d99a1e',
     accentColor: '#fff5d6',
     tokenEmoji: 'crown',
-    focusViewBox: [160, 120, 920, 460],
-    journeyEn: 'Epic Grand-Map Scenarios from Mesopotamia to Zion (Ages I–V)',
-    journeyNl: 'Epische Eindstrijd-Scenario’s van Mesopotamië tot Sion (Tijdperk I–V)',
+    eraKey: 'empires',
+    focusViewBox: [140, 100, 960, 480],
+    journeyEn: 'Epic Grand-Map Challenges: Rivers of Eden → Negev Oases → Zion → Susa → Tent-to-Temple Marathon',
+    journeyNl: 'Epische Eindstrijd: Vier Rivieren → Drie Oases → Sion → Susan → Van Tent tot Tempel Marathon',
     stops: [
       { x: 912, y: 432, missionId: 'c12_m1', labelEn: 'Rivers of Eden (Mesopotamia)', labelNl: 'Vier Rivieren van Eden', noteEn: 'Monumental river-valley wonder race.', noteNl: 'Wonder-race langs de grote rivieren.' },
       { x: 334, y: 472, missionId: 'c12_m2', labelEn: 'Battle of Three Oases (Negev)', labelNl: 'Slag om de Drie Oases', noteEn: 'Nomadic Age I desert water control.', noteNl: 'Nomadische kaartcontrole in Tijdperk I.' },
@@ -606,7 +943,7 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
       { x: 376, y: 404, missionId: 'c12_m5', labelEn: 'Three Kings of the East', labelNl: 'Drie Koningen van het Oosten', noteEn: 'Dual-hero Age V defense in the Shephelah.', noteNl: 'Twee helden tegen het volle oosterse rijk.' },
       { x: 408, y: 382, missionId: 'c12_m6', labelEn: 'Rebuild the Kingdom', labelNl: 'Herbouw van het Koninkrijk', noteEn: 'Complete the Second Temple under pressure.', noteNl: 'Herbouw met troffel en zwaard.' },
       { x: 1038, y: 408, missionId: 'c12_m7', labelEn: 'Empire of Seventy Nations (Susa)', labelNl: 'Rijk der Zeventig Volken', noteEn: 'Build the Persian Apadana through high Favor.', noteNl: 'Diplomatieke grootmacht-uitdaging in Susan.' },
-      { x: 620, y: 230, missionId: 'c12_m8', labelEn: 'Tent to Temple Marathon', labelNl: 'Van Tent tot Tempel (Marathon)', noteEn: 'Rise from Age I Nomad to Age V Kingdom!', noteNl: 'Groei van Tijdperk I nomade naar Tijdperk V!' },
+      { x: 638, y: 128, missionId: 'c12_m8', labelEn: 'Tent to Temple Marathon (Fertile Crescent)', labelNl: 'Van Tent tot Tempel (Marathon)', noteEn: 'Rise from Age I Nomad to Age V Kingdom across the Near East!', noteNl: 'Groei van Tijdperk I nomade naar Tijdperk V!' },
     ],
   },
 };

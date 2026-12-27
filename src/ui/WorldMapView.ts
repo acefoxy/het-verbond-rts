@@ -7,11 +7,14 @@ import {
   CANAAN_ZOOM_VIEWBOX,
   CampaignRoute,
   CampaignWaystop,
+  ERA_TERRITORIES,
   FULL_WORLD_VIEWBOX,
   MAP_LANDMARKS,
 } from '../data/worldMapData';
 import { loadCampaignProgress } from '../engine/SaveManager';
 import { getLang, t, tFlagship } from '../i18n';
+
+export type WorldMapMode = 'campaign' | 'setpieces' | 'all';
 
 export interface WorldMapCallbacks {
   onSelectCampaign: (campaignId: number) => void;
@@ -19,32 +22,57 @@ export interface WorldMapCallbacks {
   onSwitchToListView?: () => void;
 }
 
+interface SetpiecePin {
+  mission: MissionDefinition;
+  x: number;
+  y: number;
+  placeEn: string;
+  placeNl: string;
+}
+
 /**
  * Interactive illuminated parchment Atlas of the Ancient Near East (Egypt → Canaan → Mesopotamia → Persia).
- * Draws animated campaign journeys (e.g., Abraham's trek from Ur via Haran to Canaan & Egypt),
- * smooth viewBox zooming, clickable mission pins, completion tracking, and an All-Campaigns overview mode.
+ * Powers ALL 12 Campaigns and all 9 Featured Setpieces directly on the map with:
+ *  - Historical era territory borders & shaded realms per century
+ *  - Animated journeys with directional chevrons & live leg-by-leg narration
+ *  - Interactive mouse drag-to-pan & scroll-wheel zoom
+ *  - Post-victory animated march to the next mission
  */
 export class WorldMapView {
   private container: HTMLElement;
   private cb: WorldMapCallbacks;
   private campaignId: number;
-  private showAllCampaigns = false;
-  private zoomMode: 'auto' | 'world' | 'canaan' = 'auto';
+  private mode: WorldMapMode;
+  private zoomMode: 'auto' | 'world' | 'canaan' | 'custom' = 'auto';
   private selectedStopIndex = 0;
+  private selectedSetpieceId: string | null = null;
 
-  // ViewBox smooth animation state
+  // ViewBox smooth animation & pan/zoom state
   private curVB: [number, number, number, number] = [...FULL_WORLD_VIEWBOX];
   private targetVB: [number, number, number, number] = [...FULL_WORLD_VIEWBOX];
+  private dragOrigin: { clientX: number; clientY: number; vbX: number; vbY: number } | null = null;
+  private didDrag = false;
+
+  // Journey animation state
   private rafId = 0;
-  private journeyT = 0; // 0..1 progress of animated traveler along route
+  private journeyT = 0;
+  private journeyTargetT = 1;
   private journeyPlaying = true;
   private lastTs = 0;
+  private lastNarrationIdx = -1;
 
-  constructor(container: HTMLElement, initialCampaignId: number, cb: WorldMapCallbacks) {
+  constructor(
+    container: HTMLElement,
+    initialCampaignId: number,
+    cb: WorldMapCallbacks,
+    options?: { initialMode?: WorldMapMode; marchFromMissionId?: string | null }
+  ) {
     this.container = container;
     this.campaignId = initialCampaignId;
     this.cb = cb;
-    this.pickInitialStop();
+    this.mode = options?.initialMode || 'campaign';
+
+    this.pickInitialStop(options?.marchFromMissionId || null);
     this.updateTargetViewBox(true);
     this.render();
     this.startAnimLoop();
@@ -52,12 +80,24 @@ export class WorldMapView {
 
   public setCampaign(campaignId: number): void {
     this.campaignId = campaignId;
-    this.showAllCampaigns = false;
+    this.mode = 'campaign';
     this.zoomMode = 'auto';
-    this.pickInitialStop();
+    this.pickInitialStop(null);
     this.updateTargetViewBox(false);
     this.journeyT = 0;
+    this.journeyTargetT = 1;
     this.journeyPlaying = true;
+    this.lastNarrationIdx = -1;
+    this.render();
+  }
+
+  public setMode(mode: WorldMapMode): void {
+    this.mode = mode;
+    this.zoomMode = 'auto';
+    if (mode === 'setpieces' && !this.selectedSetpieceId) {
+      this.selectedSetpieceId = this.getSetpiecePins()[0]?.mission.id || null;
+    }
+    this.updateTargetViewBox(false);
     this.render();
   }
 
@@ -81,30 +121,78 @@ export class WorldMapView {
     return undefined;
   }
 
-  private pickInitialStop(): void {
+  private getSetpiecePins(): SetpiecePin[] {
+    const pins: SetpiecePin[] = [];
+    for (const c of CAMPAIGNS) {
+      const route = CAMPAIGN_ROUTES[c.id];
+      for (const m of c.missions) {
+        if (!m.isFlagship) continue;
+        const st = route?.stops.find((s) => s.missionId === m.id);
+        if (st) {
+          pins.push({
+            mission: m,
+            x: st.x,
+            y: st.y,
+            placeEn: st.labelEn,
+            placeNl: st.labelNl,
+          });
+        }
+      }
+    }
+    return pins;
+  }
+
+  private pickInitialStop(marchFromMissionId: string | null): void {
     const route = this.getRoute();
     const prog = loadCampaignProgress();
-    // Pick the first uncompleted mission stop (or first mission stop if all completed)
-    const nextIdx = route.stops.findIndex((s) => s.missionId && !prog.completed[s.missionId]);
-    if (nextIdx >= 0) {
-      this.selectedStopIndex = nextIdx;
+
+    if (marchFromMissionId) {
+      const prevIdx = route.stops.findIndex((s) => s.missionId === marchFromMissionId);
+      const nextIdx = route.stops.findIndex((s, i) => i > prevIdx && !!s.missionId);
+      if (prevIdx >= 0 && nextIdx > prevIdx && route.stops.length > 1) {
+        this.selectedStopIndex = nextIdx;
+        this.journeyT = prevIdx / (route.stops.length - 1);
+        this.journeyTargetT = nextIdx / (route.stops.length - 1);
+        this.journeyPlaying = true;
+        return;
+      }
+    }
+
+    const nextUnfinished = route.stops.findIndex((s) => s.missionId && !prog.completed[s.missionId]);
+    if (nextUnfinished >= 0) {
+      this.selectedStopIndex = nextUnfinished;
     } else {
       const firstMission = route.stops.findIndex((s) => !!s.missionId);
       this.selectedStopIndex = firstMission >= 0 ? firstMission : 0;
     }
+    this.journeyT = 0;
+    this.journeyTargetT = 1;
+    this.journeyPlaying = true;
   }
 
   private updateTargetViewBox(immediate: boolean): void {
-    if (this.showAllCampaigns || this.zoomMode === 'world') {
+    if (this.mode === 'all') {
+      this.targetVB = [...FULL_WORLD_VIEWBOX];
+    } else if (this.mode === 'setpieces') {
+      this.targetVB = [105, 165, 840, 445];
+    } else if (this.zoomMode === 'world') {
       this.targetVB = [...FULL_WORLD_VIEWBOX];
     } else if (this.zoomMode === 'canaan') {
       this.targetVB = [...CANAAN_ZOOM_VIEWBOX];
-    } else {
+    } else if (this.zoomMode === 'auto') {
       this.targetVB = [...this.getRoute().focusViewBox];
     }
     if (immediate) {
       this.curVB = [...this.targetVB];
     }
+  }
+
+  private clampVB(vb: [number, number, number, number]): [number, number, number, number] {
+    const w = Math.max(190, Math.min(1200, vb[2]));
+    const h = w * (680 / 1200);
+    const x = Math.max(-40, Math.min(1240 - w, vb[0]));
+    const y = Math.max(-30, Math.min(710 - h, vb[1]));
+    return [x, y, w, h];
   }
 
   /** Build a smooth Catmull-Rom SVG path string through the campaign's geographic stops */
@@ -132,16 +220,36 @@ export class WorldMapView {
     return d;
   }
 
-  /** Spread nearly-identical coordinates (e.g. multiple Jerusalem missions) slightly so every pin is cleanly clickable */
-  private getDisplacedStops(stops: CampaignWaystop[], scaleFactor: number): Array<{ x: number; y: number }> {
+  /** Build directional chevron arrows at the midpoint of long legs so travel direction is unmistakably clear */
+  private buildDirectionArrows(stops: CampaignWaystop[], color: string, scale: number): string {
+    let out = '';
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i];
+      const b = stops[i + 1];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (dist < 42 * scale) continue;
+      const mx = (a.x + b.x) * 0.5;
+      const my = (a.y + b.y) * 0.5;
+      const deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+      const s = 5.5 * scale;
+      out += `<g transform="translate(${mx.toFixed(1)}, ${my.toFixed(1)}) rotate(${deg.toFixed(1)})" pointer-events="none">
+        <polygon points="${s},0 ${-s * 0.7},${-s * 0.65} ${-s * 0.3},0 ${-s * 0.7},${s * 0.65}"
+                 fill="${color}" stroke="#241508" stroke-width="${0.9 * scale}"/>
+      </g>`;
+    }
+    return out;
+  }
+
+  /** Spread nearly-identical coordinates slightly so every pin is cleanly clickable */
+  private getDisplacedPoints(pts: Array<{ x: number; y: number }>, scaleFactor: number): Array<{ x: number; y: number }> {
     const minDist = Math.max(8, 22 * scaleFactor);
     const placed: Array<{ x: number; y: number }> = [];
-    for (const s of stops) {
+    for (const s of pts) {
       let px = s.x;
       let py = s.y;
       let tries = 0;
-      while (tries < 12 && placed.some((p) => Math.hypot(p.x - px, p.y - py) < minDist)) {
-        const ang = (tries * 2.39996) + 0.5; // golden angle spiral
+      while (tries < 14 && placed.some((p) => Math.hypot(p.x - px, p.y - py) < minDist)) {
+        const ang = tries * 2.39996 + 0.5;
         const rad = minDist * (0.75 + Math.floor(tries / 4) * 0.45);
         px = s.x + Math.cos(ang) * rad;
         py = s.y + Math.sin(ang) * rad;
@@ -157,11 +265,9 @@ export class WorldMapView {
     const sw = 1.6 * scale;
     let inner = '';
     if (kind === 'caravan') {
-      // Nomadic Bedouin Tent + walking silhouette
       inner = `<path d="M ${-6 * scale} ${4 * scale} L 0 ${-5 * scale} L ${6 * scale} ${4 * scale} Z" fill="#fff7dc" stroke="#3b2610" stroke-width="${1.1 * scale}"/>
                <path d="M ${-1.5 * scale} ${4 * scale} L 0 ${0.5 * scale} L ${1.5 * scale} ${4 * scale}" fill="#3b2610"/>`;
     } else if (kind === 'ark') {
-      // Golden Ark with carrying poles
       inner = `<line x1="${-8 * scale}" y1="${2 * scale}" x2="${8 * scale}" y2="${2 * scale}" stroke="#fff5cc" stroke-width="${1.5 * scale}"/>
                <rect x="${-5 * scale}" y="${-3 * scale}" width="${10 * scale}" height="${6 * scale}" fill="#f5cb5c" stroke="#3b2610" stroke-width="${1.0 * scale}"/>
                <path d="M ${-3 * scale} ${-3 * scale} Q 0 ${-7 * scale} ${3 * scale} ${-3 * scale}" fill="none" stroke="#fff7dc" stroke-width="${1.3 * scale}"/>`;
@@ -184,6 +290,23 @@ export class WorldMapView {
     `;
   }
 
+  private renderTerritoriesLayer(eraKey: CampaignRoute['eraKey'], scale: number, lang: 'en' | 'nl'): string {
+    const realms = ERA_TERRITORIES[eraKey] || [];
+    return realms
+      .map((r) => {
+        const lbl = lang === 'en' ? r.nameEn : r.nameNl;
+        return `
+          <g pointer-events="none">
+            <path d="${r.path}" fill="${r.color}" stroke="${r.stroke}" stroke-width="${1.8 * scale}" stroke-dasharray="${6 * scale} ${3 * scale}" stroke-linejoin="round"/>
+            <text x="${r.labelX}" y="${r.labelY}" font-size="${9.8 * scale}" font-family="Georgia, serif" font-weight="bold"
+                  letter-spacing="${1.8 * scale}" fill="${r.stroke}" text-anchor="middle"
+                  stroke="rgba(242, 224, 182, 0.72)" stroke-width="${2.2 * scale}" paint-order="stroke">${lbl}</text>
+          </g>
+        `;
+      })
+      .join('');
+  }
+
   private render(): void {
     const lang = getLang();
     const prog = loadCampaignProgress();
@@ -192,11 +315,14 @@ export class WorldMapView {
     const vb = this.curVB;
     const scale = Math.max(0.32, Math.min(1.0, this.targetVB[2] / 1000));
 
-    const displaced = this.getDisplacedStops(route.stops, scale);
+    const displaced = this.getDisplacedPoints(route.stops, scale);
     const activeStop = route.stops[this.selectedStopIndex] || route.stops[0];
     const activeMission = this.findMission(activeStop?.missionId);
 
-    // Compute completed mission counts per campaign
+    const setpieces = this.getSetpiecePins();
+    const activeSetpiece =
+      setpieces.find((s) => s.mission.id === this.selectedSetpieceId) || setpieces[0];
+
     const campProgressText = (cid: number) => {
       const c = CAMPAIGNS.find((x) => x.id === cid);
       if (!c) return '';
@@ -204,7 +330,9 @@ export class WorldMapView {
       return `${done}/${c.missions.length}`;
     };
 
-    // Build SVG map base layers (Ancient Near East cartography)
+    const territoryEraKey: CampaignRoute['eraKey'] =
+      this.mode === 'campaign' ? route.eraKey : 'empires';
+
     const mapSvgContent = `
       <defs>
         <radialGradient id="wmParchment" cx="48%" cy="46%" r="65%">
@@ -240,7 +368,7 @@ export class WorldMapView {
       <!-- Aged Parchment Landmass -->
       <rect x="0" y="0" width="1200" height="680" fill="url(#wmParchment)"/>
 
-      <!-- Subtle Antique Cartographic Rhumb / Grid Lines -->
+      <!-- Subtle Antique Cartographic Grid -->
       <g stroke="rgba(96, 68, 34, 0.14)" stroke-width="0.8" stroke-dasharray="4 6">
         <line x1="0" y1="170" x2="1200" y2="170"/>
         <line x1="0" y1="340" x2="1200" y2="340"/>
@@ -251,32 +379,32 @@ export class WorldMapView {
         <line x1="960" y1="0" x2="960" y2="680"/>
       </g>
 
-      <!-- Fertile Crescent Green Tint (Nile Delta, Canaan, Upper Syria, Euphrates-Tigris) -->
+      <!-- Fertile Crescent & Desert Washes -->
       <g pointer-events="none">
         <ellipse cx="182" cy="466" rx="68" ry="44" fill="url(#wmFertile)"/>
         <ellipse cx="412" cy="340" rx="58" ry="96" fill="url(#wmFertile)"/>
         <ellipse cx="590" cy="148" rx="145" ry="54" transform="rotate(-8 590 148)" fill="url(#wmFertile)"/>
         <ellipse cx="835" cy="310" rx="135" ry="72" transform="rotate(42 835 310)" fill="url(#wmFertile)"/>
-        <!-- Dry Arabian & Sinai Desert Wash -->
         <ellipse cx="645" cy="485" rx="220" ry="130" fill="url(#wmDesert)"/>
         <ellipse cx="305" cy="525" rx="70" ry="62" fill="url(#wmDesert)"/>
       </g>
 
+      <!-- HISTORICAL ERA TERRITORY REALMS -->
+      ${this.renderTerritoriesLayer(territoryEraKey, scale, lang)}
+
       <!-- MEDITERRANEAN SEA -->
       <path d="M 0 112 L 155 118 Q 255 128 338 118 Q 395 112 426 154 Q 418 205 404 252 Q 392 292 374 326 Q 358 372 340 416 Q 304 434 252 438 Q 204 426 152 436 Q 92 438 42 426 L 0 422 Z"
             fill="url(#wmSea)" stroke="#233c48" stroke-width="2.2"/>
-      <!-- Mediterranean Coastal Bathymetry Ripple -->
       <path d="M 4 126 L 156 131 Q 255 140 338 131 Q 388 126 413 160 Q 406 208 392 252 Q 380 290 362 324 Q 346 368 329 406 Q 294 422 248 425 Q 200 415 150 424 Q 90 425 40 415 L 4 410"
             fill="none" stroke="rgba(195, 228, 238, 0.24)" stroke-width="1.3" stroke-dasharray="6 4"/>
-      <!-- Cyprus Island -->
       <path d="M 228 216 Q 256 202 288 208 L 306 198 L 296 218 Q 266 232 234 228 Z"
             fill="#d8be89" stroke="#5e4626" stroke-width="1.4"/>
 
-      <!-- RED SEA (Gulf of Suez & Gulf of Aqaba framing the Sinai Peninsula!) -->
+      <!-- RED SEA (Gulf of Suez & Gulf of Aqaba framing Sinai) -->
       <path d="M 232 504 L 246 498 L 288 575 L 304 606 L 315 588 L 348 512 L 358 516 L 330 618 L 348 680 L 284 680 L 278 625 Z"
             fill="url(#wmSea)" stroke="#233c48" stroke-width="1.8"/>
 
-      <!-- PERSIAN GULF (Southeast below Ur of the Chaldeans!) -->
+      <!-- PERSIAN GULF -->
       <path d="M 988 502 Q 1032 496 1084 526 Q 1142 558 1200 582 L 1200 680 L 1036 680 Q 1018 608 994 548 Z"
             fill="url(#wmSea)" stroke="#233c48" stroke-width="2.0"/>
       <path d="M 1002 514 Q 1044 510 1094 540 Q 1146 570 1196 594"
@@ -284,57 +412,39 @@ export class WorldMapView {
 
       <!-- MAJOR BIBLICAL RIVERS & LAKES -->
       <g fill="none" stroke="#3c7c96" stroke-linecap="round" stroke-linejoin="round">
-        <!-- Nile River & Delta -->
         <path d="M 146 680 Q 156 595 162 520 Q 168 486 176 462 L 154 434" stroke-width="4.2"/>
         <path d="M 176 462 L 194 432" stroke-width="3.0"/>
         <path d="M 176 462 L 214 436" stroke-width="2.5"/>
-        <!-- Jordan River -->
         <path d="M 434 274 Q 428 290 426 306 Q 424 345 422 392" stroke-width="2.2"/>
-        <!-- Euphrates River (Past Carchemish, Mari, Babylon, Ur!) -->
         <path d="M 558 34 Q 566 92 575 134 Q 608 182 678 220 Q 752 268 818 332 Q 868 386 926 446 Q 964 482 1004 514" stroke-width="3.8"/>
-        <!-- Tigris River (Past Nineveh & Assur!) -->
         <path d="M 684 36 Q 740 104 792 168 Q 814 234 868 322 Q 922 414 988 498" stroke-width="3.5"/>
-        <!-- Balikh / Haran tributary -->
         <path d="M 638 112 L 638 168" stroke-width="1.6"/>
-        <!-- Karun River near Susa -->
         <path d="M 1058 360 Q 1042 405 1020 462 L 1004 510" stroke-width="2.0"/>
       </g>
-      <!-- Sea of Galilee & Dead Sea -->
       <ellipse cx="426" cy="306" rx="4.5" ry="7.5" fill="#326c84" stroke="#224a5c" stroke-width="1"/>
       <path d="M 419 392 Q 428 394 427 415 Q 426 436 420 438 Q 414 435 415 412 Q 416 394 419 392 Z"
             fill="#28586e" stroke="#1c3f50" stroke-width="1.1"/>
 
-      <!-- CARTOGRAPHIC MOUNTAIN RANGES (Hand-drawn atlas peaks!) -->
+      <!-- MOUNTAIN RANGES -->
       <g fill="#a68450" fill-opacity="0.45" stroke="#6b4e27" stroke-width="1.1" stroke-linejoin="round" pointer-events="none">
-        <!-- Taurus Mountains (North) -->
         ${this.drawMountainChain([[385, 86], [425, 78], [468, 84], [514, 72], [596, 68], [648, 76]])}
-        <!-- Mount Hermon & Lebanon -->
         ${this.drawMountainChain([[422, 232], [434, 250], [442, 266]])}
-        <!-- Judean Highlands -->
         ${this.drawMountainChain([[395, 362], [392, 386], [390, 412]], 0.55)}
-        <!-- Mount Sinai Peaks -->
         ${this.drawMountainChain([[286, 566], [298, 578], [312, 568]], 0.78)}
-        <!-- Zagros Mountains (Persia Border) -->
         ${this.drawMountainChain([[865, 118], [908, 162], [952, 212], [998, 266], [1048, 318], [1096, 376], [1138, 434]])}
       </g>
 
       <!-- ANTIQUE REGION LABELS -->
       <g font-family="Georgia, serif" font-style="italic" letter-spacing="3.5" pointer-events="none">
         <text x="148" y="294" fill="rgba(218, 238, 245, 0.58)" font-size="16" text-anchor="middle">${lang === 'en' ? 'MEDITERRANEAN SEA' : 'MIDDELLANDSE ZEE'}</text>
-        <text x="108" y="564" fill="rgba(78, 53, 24, 0.62)" font-size="18" text-anchor="middle">${lang === 'en' ? 'EGYPT' : 'EGYPTE'}</text>
         <text x="304" y="534" fill="rgba(88, 60, 26, 0.56)" font-size="10" text-anchor="middle">SINAI</text>
-        <text x="415" y="348" fill="rgba(64, 48, 18, 0.52)" font-size="11" text-anchor="middle" letter-spacing="2.2">${lang === 'en' ? 'CANAAN' : 'KANAÄN'}</text>
-        <text x="520" y="256" fill="rgba(78, 53, 24, 0.52)" font-size="12" text-anchor="middle">ARAM</text>
-        <text x="720" y="218" fill="rgba(78, 53, 24, 0.55)" font-size="14" text-anchor="middle" transform="rotate(24 720 218)">${lang === 'en' ? 'MESOPOTAMIA' : 'MESOPOTAMIË'}</text>
-        <text x="824" y="144" fill="rgba(96, 40, 32, 0.58)" font-size="13" text-anchor="middle">${lang === 'en' ? 'ASSYRIA' : 'ASSYRIË'}</text>
-        <text x="880" y="346" fill="rgba(78, 53, 24, 0.58)" font-size="13" text-anchor="middle">${lang === 'en' ? 'BABYLONIA' : 'BABYLONIË'}</text>
-        <text x="1102" y="344" fill="rgba(54, 72, 68, 0.62)" font-size="16" text-anchor="middle">${lang === 'en' ? 'PERSIA' : 'PERZIË'}</text>
-        <text x="640" y="504" fill="rgba(105, 74, 34, 0.45)" font-size="15" text-anchor="middle">${lang === 'en' ? 'ARABIAN DESERT' : 'ARABISCHE WOESTIJN'}</text>
+        <text x="720" y="218" fill="rgba(78, 53, 24, 0.45)" font-size="14" text-anchor="middle" transform="rotate(24 720 218)">${lang === 'en' ? 'MESOPOTAMIA' : 'MESOPOTAMIË'}</text>
+        <text x="640" y="504" fill="rgba(105, 74, 34, 0.44)" font-size="15" text-anchor="middle">${lang === 'en' ? 'ARABIAN DESERT' : 'ARABISCHE WOESTIJN'}</text>
         <text x="1108" y="618" fill="rgba(218, 238, 245, 0.55)" font-size="12" text-anchor="middle">${lang === 'en' ? 'PERSIAN GULF' : 'PERZISCHE GOLF'}</text>
         <text x="272" y="644" fill="rgba(218, 238, 245, 0.58)" font-size="10" text-anchor="middle" transform="rotate(58 272 644)">${lang === 'en' ? 'RED SEA' : 'RODE ZEE'}</text>
       </g>
 
-      <!-- ORNATE COMPASS ROSE (Mediterranean Sea) -->
+      <!-- COMPASS ROSE -->
       <g transform="translate(88, 224)" opacity="0.62" pointer-events="none">
         <circle r="30" fill="none" stroke="#d8c395" stroke-width="1"/>
         <circle r="24" fill="none" stroke="#d8c395" stroke-width="0.6" stroke-dasharray="2 3"/>
@@ -345,17 +455,16 @@ export class WorldMapView {
         <text x="0" y="-33" fill="#f0d99e" font-size="10" font-weight="bold" text-anchor="middle">N</text>
       </g>
 
-      <!-- PERMANENT ANCIENT LANDMARK DOTS & LABELS -->
+      <!-- PERMANENT ANCIENT LANDMARKS -->
       <g pointer-events="none">
         ${MAP_LANDMARKS.map((lm) => {
-          // Hide tiny Canaan sites when zoomed all the way out so the map stays crisp & uncluttered
           if (lm.tier === 'site' && this.targetVB[2] > 760 && !['sinai', 'kadesh', 'carmel', 'beersheba'].includes(lm.id)) {
             return '';
           }
-          const r = (lm.tier === 'major' ? 3.5 : 2.2) * scale;
-          const fs = (lm.tier === 'major' ? 11.5 : 9.2) * scale;
+          const r = (lm.tier === 'major' ? 3.4 : 2.1) * scale;
+          const fs = (lm.tier === 'major' ? 11.2 : 9.0) * scale;
           const nm = lang === 'en' ? lm.nameEn : lm.nameNl;
-          const dy = lm.id === 'jericho' ? 11 * scale : lm.id === 'samaria' ? -6 * scale : -6 * scale;
+          const dy = lm.id === 'jericho' ? 11 * scale : -6 * scale;
           const dx = lm.id === 'jericho' ? 8 * scale : 0;
           return `
             <circle cx="${lm.x}" cy="${lm.y}" r="${r}" fill="#3b2612" stroke="#f2deb0" stroke-width="${0.9 * scale}"/>
@@ -366,71 +475,94 @@ export class WorldMapView {
         }).join('')}
       </g>
 
-      ${this.showAllCampaigns ? this.renderAllCampaignsLayer(scale, lang) : this.renderFocusedCampaignLayer(route, displaced, scale, lang, prog.completed)}
+      ${
+        this.mode === 'all'
+          ? this.renderAllCampaignsLayer(scale, lang)
+          : this.mode === 'setpieces'
+          ? this.renderSetpiecesLayer(setpieces, scale, lang, prog.completed)
+          : this.renderFocusedCampaignLayer(route, displaced, scale, lang, prog.completed)
+      }
 
       <!-- Decorative Antique Double Border -->
       <rect x="6" y="6" width="1188" height="668" fill="none" stroke="rgba(78, 52, 22, 0.55)" stroke-width="2" pointer-events="none"/>
       <rect x="12" y="12" width="1176" height="656" fill="none" stroke="rgba(78, 52, 22, 0.35)" stroke-width="1" pointer-events="none"/>
     `;
 
+    const eyebrowText =
+      this.mode === 'all'
+        ? lang === 'en'
+          ? 'ATLAS OF THE ANCIENT NEAR EAST · ALL 12 CAMPAIGNS (2000–430 BC)'
+          : 'ATLAS VAN HET OUDE NABIJE OOSTEN · ALLE 12 CAMPAGNES (2000–430 v.CHR.)'
+        : this.mode === 'setpieces'
+        ? lang === 'en'
+          ? 'NINE ICONIC BIBLICAL SETPIECE BATTLEFIELDS ON THE WORLD MAP'
+          : 'NEGEN UNIEKE BIJBELSE SETPIECE-SLAGVELDEN OP DE WERELDKAART'
+        : `${curCamp.title} · ${curCamp.era}`;
+
+    const journeyText =
+      this.mode === 'all'
+        ? lang === 'en'
+          ? 'Drag to pan · Scroll to zoom · Click any numbered campaign emblem (1–12) to march its route.'
+          : 'Sleep om te schuiven · Scroll om te zoomen · Klik op een campagne-embleem (1–12) om de tocht te volgen.'
+        : this.mode === 'setpieces'
+        ? lang === 'en'
+          ? 'Click any golden ★ battlefield pin from Egypt to Babylon to play its custom-scripted biblical setpiece!'
+          : 'Klik op een gouden ★ slagveld-pin van Egypte tot Babel om de unieke gescripte missie te spelen!'
+        : lang === 'en'
+        ? route.journeyEn
+        : route.journeyNl;
+
     this.container.innerHTML = `
       <div class="wm-shell">
         <div class="wm-header">
           <div>
-            <div class="wm-eyebrow">
-              ${
-                this.showAllCampaigns
-                  ? lang === 'en'
-                    ? 'ATLAS OF THE ANCIENT NEAR EAST · ALL 12 CAMPAIGNS (2000–430 BC)'
-                    : 'ATLAS VAN HET OUDE NABIJE OOSTEN · ALLE 12 CAMPAGNES (2000–430 v.CHR.)'
-                  : `${curCamp.title} · ${curCamp.era}`
-              }
-            </div>
-            <div class="wm-journey-line">
-              ${
-                this.showAllCampaigns
-                  ? lang === 'en'
-                    ? 'Click any colored journey route or campaign emblem below to follow its trek across the Biblical world.'
-                    : 'Klik op een gekleurde route of campagne hieronder om de tocht over de Bijbelse wereldkaart te volgen.'
-                  : lang === 'en'
-                  ? route.journeyEn
-                  : route.journeyNl
-              }
-            </div>
+            <div class="wm-eyebrow">${eyebrowText}</div>
+            <div class="wm-journey-line">${journeyText}</div>
           </div>
           <div class="wm-toolbar">
-            <button id="wmReplay" class="${!this.showAllCampaigns ? 'primary' : ''}" ${this.showAllCampaigns ? 'disabled' : ''}>
+            <button id="wmReplay" class="${this.mode === 'campaign' ? 'primary' : ''}" ${this.mode !== 'campaign' ? 'disabled' : ''}>
               ▶ ${lang === 'en' ? 'Replay Journey' : 'Speel Reis Af'}
             </button>
-            <button id="wmZoomAuto" class="${!this.showAllCampaigns && this.zoomMode === 'auto' ? 'active' : ''}">
+            <button id="wmZoomAuto" class="${this.mode === 'campaign' && this.zoomMode === 'auto' ? 'active' : ''}">
               ${lang === 'en' ? 'Focus' : 'Focus'}
             </button>
-            <button id="wmZoomWorld" class="${!this.showAllCampaigns && this.zoomMode === 'world' ? 'active' : ''}">
+            <button id="wmZoomWorld" class="${this.mode === 'campaign' && this.zoomMode === 'world' ? 'active' : ''}">
               ${lang === 'en' ? 'Full World' : 'Hele Wereld'}
             </button>
-            <button id="wmZoomCanaan" class="${!this.showAllCampaigns && this.zoomMode === 'canaan' ? 'active' : ''}">
+            <button id="wmZoomCanaan" class="${this.mode === 'campaign' && this.zoomMode === 'canaan' ? 'active' : ''}">
               ${lang === 'en' ? 'Zoom Canaan' : 'Zoom Kanaän'}
             </button>
-            <button id="wmAllToggle" class="${this.showAllCampaigns ? 'primary' : ''}">
+            <button id="wmSetpiecesToggle" class="${this.mode === 'setpieces' ? 'primary' : ''}">
+              ★ ${lang === 'en' ? '9 Setpieces' : '9 Setpieces'}
+            </button>
+            <button id="wmAllToggle" class="${this.mode === 'all' ? 'primary' : ''}">
               ${lang === 'en' ? 'All 12 Campaigns' : 'Alle 12 Campagnes'}
             </button>
             ${
               this.cb.onSwitchToListView
-                ? `<button id="wmListToggle">${lang === 'en' ? 'Mission List' : 'Lijstweergave'}</button>`
+                ? `<button id="wmListToggle">${lang === 'en' ? 'Mission List' : 'Lijst'}</button>`
                 : ''
             }
           </div>
         </div>
 
-        <div class="wm-stage">
+        <div class="wm-stage" id="wmStage">
+          ${
+            this.mode === 'campaign'
+              ? `<div class="wm-live-ribbon" id="wmLiveRibbon"></div>`
+              : ''
+          }
+          <div class="wm-pan-hint">${lang === 'en' ? 'Drag to pan · Scroll to zoom' : 'Sleep = kaart · Scroll = zoom'}</div>
           <svg id="wmSvg" class="wm-svg" viewBox="${vb.join(' ')}" preserveAspectRatio="xMidYMid meet">
             ${mapSvgContent}
           </svg>
         </div>
 
         ${
-          !this.showAllCampaigns && activeStop
-            ? this.renderStopInspector(activeStop, activeMission, route, curCamp, lang, prog.completed)
+          this.mode === 'campaign' && activeStop
+            ? this.renderStopInspector(activeStop, activeMission, route, lang, prog.completed)
+            : this.mode === 'setpieces' && activeSetpiece
+            ? this.renderSetpieceInspector(activeSetpiece, lang, prog.completed)
             : this.renderOverviewLegend(lang)
         }
 
@@ -438,7 +570,7 @@ export class WorldMapView {
         <div class="wm-timeline">
           ${CAMPAIGNS.map((c) => {
             const cr = CAMPAIGN_ROUTES[c.id];
-            const isActive = !this.showAllCampaigns && c.id === this.campaignId;
+            const isActive = this.mode === 'campaign' && c.id === this.campaignId;
             return `
               <button class="wm-camp-pill ${isActive ? 'active' : ''}" data-wm-camp="${c.id}" style="--camp-col:${cr?.color || '#d4b36a'}">
                 <span class="wm-camp-dot" style="background:${cr?.color || '#d4b36a'}"></span>
@@ -452,6 +584,7 @@ export class WorldMapView {
     `;
 
     this.bindEvents();
+    this.updateLiveRibbon(lang);
     const activePill = this.container.querySelector('.wm-camp-pill.active') as HTMLElement | null;
     if (activePill) activePill.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
@@ -466,21 +599,49 @@ export class WorldMapView {
       .join('');
   }
 
+  private renderSetpiecesLayer(
+    pins: SetpiecePin[],
+    scale: number,
+    lang: 'en' | 'nl',
+    completed: Record<string, string>
+  ): string {
+    const displaced = this.getDisplacedPoints(pins, scale * 1.15);
+    return pins
+      .map((sp, i) => {
+        const pt = displaced[i];
+        const isSel = sp.mission.id === this.selectedSetpieceId;
+        const isDone = !!completed[sp.mission.id];
+        const r = (isSel ? 15.5 : 12.5) * scale;
+        const title = tFlagship(sp.mission.flagshipKey, 'title', sp.mission.title);
+        const shortName = title.split(':')[0].split('(')[0].trim();
+        return `
+          <g class="wm-pin ${isSel ? 'selected' : ''}" data-wm-setpiece="${sp.mission.id}" style="cursor:pointer">
+            <circle cx="${pt.x}" cy="${pt.y}" r="${r * 1.6}" fill="none" stroke="${isSel ? '#fff0a8' : '#e6b84c'}" stroke-width="${1.8 * scale}" class="${isSel ? 'wm-pulse-ring' : ''}" opacity="${isSel ? 0.95 : 0.45}"/>
+            <circle cx="${pt.x}" cy="${pt.y}" r="${r}" fill="${isDone ? '#2f6e3a' : isSel ? '#c98a18' : '#2a1a0c'}" stroke="#ffd666" stroke-width="${2.3 * scale}" filter="url(#wmShadow)"/>
+            <text x="${pt.x}" y="${pt.y + 4.5 * scale}" font-size="${12.5 * scale}" fill="${isSel ? '#1c1208' : '#ffd866'}" text-anchor="middle">${isDone ? '✓' : '★'}</text>
+            <text x="${pt.x}" y="${pt.y - r - 4 * scale}" font-size="${(isSel ? 10.8 : 9.4) * scale}" font-weight="bold"
+                  fill="#1f1308" text-anchor="middle" stroke="rgba(248,233,196,0.92)" stroke-width="${2.8 * scale}" paint-order="stroke">${shortName}</text>
+            <title>${title} (${sp.mission.scripture})</title>
+          </g>
+        `;
+      })
+      .join('');
+  }
+
   private renderAllCampaignsLayer(scale: number, lang: 'en' | 'nl'): string {
-    // Cleanly separated overview badge positions so all 12 campaign badges remain crisp & clickable
     const badgePos: Record<number, [number, number]> = {
-      1: [948, 466],   // Ur (Abraham)
-      2: [262, 535],   // Sinai / Red Sea (Exodus)
-      3: [436, 376],   // Jericho / Jordan (Joshua)
-      4: [370, 396],   // Elah / Judah (David)
-      5: [352, 512],   // Ezion-Geber (Solomon)
-      6: [378, 312],   // Mt. Carmel (Elijah)
-      7: [792, 168],   // Nineveh (Assyria)
-      8: [718, 250],   // Euphrates Exile (Jeremiah)
-      9: [1038, 408],  // Susa / Return (Nehemiah & Esther)
-      10: [575, 134],  // Carchemish (Empires)
-      11: [478, 278],  // Aram / North Heroes
-      12: [848, 368],  // Babylon Grand Finale
+      1: [948, 466],
+      2: [262, 535],
+      3: [436, 376],
+      4: [370, 396],
+      5: [352, 512],
+      6: [378, 312],
+      7: [792, 168],
+      8: [718, 250],
+      9: [1038, 408],
+      10: [575, 134],
+      11: [478, 278],
+      12: [848, 368],
     };
     return CAMPAIGNS.map((c) => {
       const r = CAMPAIGN_ROUTES[c.id];
@@ -507,6 +668,7 @@ export class WorldMapView {
     completed: Record<string, string>
   ): string {
     const pathD = this.buildSmoothPath(route.stops);
+    const arrowsSvg = this.buildDirectionArrows(route.stops, route.color, scale);
     const firstUncompleted = route.stops.findIndex((s) => s.missionId && !completed[s.missionId]);
 
     const pinsHtml = route.stops
@@ -526,7 +688,7 @@ export class WorldMapView {
               ${isSelected ? `<circle cx="${pt.x}" cy="${pt.y}" r="${r * 1.9}" fill="none" stroke="${route.accentColor}" stroke-width="${1.8 * scale}" stroke-dasharray="${3 * scale} ${2 * scale}"/>` : ''}
               <polygon points="${pt.x},${pt.y - r} ${pt.x + r},${pt.y} ${pt.x},${pt.y + r} ${pt.x - r},${pt.y}"
                        fill="${route.color}" stroke="#24160a" stroke-width="${1.6 * scale}" filter="url(#wmShadow)"/>
-              <text x="${pt.x}" y="${pt.y + r + 11 * scale}" font-size="${9.8 * scale}" font-weight="bold"
+              <text x="${pt.x}" y="${pt.y + r + 11 * scale}" font-size="${9.4 * scale}" font-weight="bold"
                     fill="#261709" text-anchor="middle" stroke="rgba(248,233,196,0.88)" stroke-width="${2.6 * scale}" paint-order="stroke">${label}</text>
             </g>
           `;
@@ -563,10 +725,13 @@ export class WorldMapView {
     const startPt = route.stops[0] || { x: 400, y: 380 };
 
     return `
-      <!-- Journey Trail Shadow, Faint Dotted Guide & Animated Inked Gold Trail -->
-      <path d="${pathD}" fill="none" stroke="rgba(24, 13, 4, 0.58)" stroke-width="${6.0 * scale}" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- Journey Trail Shadow, Faint Dotted Guide & Animated Inked Trail -->
+      <path d="${pathD}" fill="none" stroke="rgba(24, 13, 4, 0.56)" stroke-width="${6.0 * scale}" stroke-linecap="round" stroke-linejoin="round"/>
       <path id="wmRouteBase" d="${pathD}" fill="none" stroke="${route.color}" stroke-opacity="0.45" stroke-width="${3.0 * scale}" stroke-dasharray="${7 * scale} ${5 * scale}" stroke-linecap="round"/>
       <path id="wmRouteActive" d="${pathD}" fill="none" stroke="${route.color}" stroke-width="${4.0 * scale}" stroke-linecap="round" stroke-linejoin="round" filter="url(#wmGlow)"/>
+
+      <!-- Directional Marching Arrows -->
+      ${arrowsSvg}
 
       <!-- Waystop & Mission Pins -->
       ${pinsHtml}
@@ -582,15 +747,12 @@ export class WorldMapView {
     stop: CampaignWaystop,
     mission: MissionDefinition | undefined,
     route: CampaignRoute,
-    curCamp: (typeof CAMPAIGNS)[number],
     lang: 'en' | 'nl',
     completed: Record<string, string>
   ): string {
     const locTitle = lang === 'en' ? stop.labelEn : stop.labelNl;
     const locNote = lang === 'en' ? stop.noteEn : stop.noteNl;
     const isDone = !!(mission && completed[mission.id]);
-    const nextIdx = (this.selectedStopIndex + 1) % route.stops.length;
-    const prevIdx = (this.selectedStopIndex - 1 + route.stops.length) % route.stops.length;
 
     return `
       <div class="wm-inspector">
@@ -629,8 +791,37 @@ export class WorldMapView {
                  </button>`
           }
         </div>
-        <input type="hidden" id="wmPrevIdx" value="${prevIdx}"/>
-        <input type="hidden" id="wmNextIdx" value="${nextIdx}"/>
+      </div>
+    `;
+  }
+
+  private renderSetpieceInspector(
+    sp: SetpiecePin,
+    lang: 'en' | 'nl',
+    completed: Record<string, string>
+  ): string {
+    const m = sp.mission;
+    const isDone = !!completed[m.id];
+    const loc = lang === 'en' ? sp.placeEn : sp.placeNl;
+    return `
+      <div class="wm-inspector">
+        <div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:3px">
+            <span class="badge" style="color:#ffd666; border-color:#ffd666">★ SETPIECE · ${m.scripture}</span>
+            ${isDone ? `<span class="badge" style="color:var(--good); border-color:var(--good)">✓ ${completed[m.id]}</span>` : ''}
+            <strong style="color:var(--gold); font-size:14px">${tFlagship(m.flagshipKey, 'title', m.title)}</strong>
+            <span style="font-size:11px; color:#ffe9ad">· 📍 ${loc}</span>
+          </div>
+          <p style="margin:0; font-size:12px; color:#f0e2c0; line-height:1.4">
+            ${tFlagship(m.flagshipKey, 'briefing', m.briefing)}
+          </p>
+        </div>
+        <div class="wm-inspector-actions">
+          <button id="wmJumpSetpieceCamp" style="width:100%; font-size:11px; padding:4px 8px">
+            ${lang === 'en' ? `View Campaign ${m.campaignId} Route` : `Bekijk Campagne ${m.campaignId} Route`}
+          </button>
+          <button id="wmLaunchSetpieceBtn" class="primary" style="width:100%; padding:8px 14px">${t('playMission')}</button>
+        </div>
       </div>
     `;
   }
@@ -660,8 +851,102 @@ export class WorldMapView {
     `;
   }
 
+  private updateLiveRibbon(lang: 'en' | 'nl'): void {
+    const ribbon = document.getElementById('wmLiveRibbon');
+    if (!ribbon || this.mode !== 'campaign') return;
+    const route = this.getRoute();
+    if (route.stops.length === 0) return;
+
+    const idx = Math.min(
+      route.stops.length - 1,
+      Math.max(0, Math.round(this.journeyT * (route.stops.length - 1)))
+    );
+    if (idx === this.lastNarrationIdx && ribbon.innerHTML) return;
+    this.lastNarrationIdx = idx;
+
+    const st = route.stops[idx];
+    const next = route.stops[Math.min(route.stops.length - 1, idx + 1)];
+    const curName = lang === 'en' ? st.labelEn : st.labelNl;
+    const nextName = lang === 'en' ? next.labelEn : next.labelNl;
+    const prefix = this.journeyPlaying
+      ? lang === 'en'
+        ? 'Traveling:'
+        : 'Onderweg:'
+      : lang === 'en'
+      ? 'Current Stop:'
+      : 'Huidige Etappe:';
+
+    ribbon.innerHTML =
+      idx < route.stops.length - 1 && this.journeyPlaying
+        ? `<span style="color:${route.accentColor}">●</span> <b>${prefix}</b> ${curName} → ${nextName}`
+        : `<span style="color:${route.accentColor}">●</span> <b>${prefix}</b> ${curName}`;
+  }
+
   private bindEvents(): void {
     const route = this.getRoute();
+
+    // Interactive Mouse Drag-to-Pan & Scroll-Wheel Zoom on the Parchment Map!
+    const stage = document.getElementById('wmStage');
+    const svg = document.getElementById('wmSvg');
+    if (stage && svg) {
+      stage.addEventListener(
+        'wheel',
+        (e) => {
+          e.preventDefault();
+          const factor = e.deltaY > 0 ? 1.14 : 0.88;
+          const cx = this.targetVB[0] + this.targetVB[2] * 0.5;
+          const cy = this.targetVB[1] + this.targetVB[3] * 0.5;
+          const nw = Math.max(190, Math.min(1200, this.targetVB[2] * factor));
+          const nh = nw * (680 / 1200);
+          this.zoomMode = 'custom';
+          this.targetVB = this.clampVB([cx - nw * 0.5, cy - nh * 0.5, nw, nh]);
+        },
+        { passive: false }
+      );
+
+      stage.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        this.didDrag = false;
+        this.dragOrigin = {
+          clientX: e.clientX,
+          clientY: e.clientY,
+          vbX: this.curVB[0],
+          vbY: this.curVB[1],
+        };
+        stage.style.cursor = 'grabbing';
+      });
+
+      const onMove = (e: MouseEvent) => {
+        if (!this.dragOrigin) return;
+        const rect = svg.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const dxPx = e.clientX - this.dragOrigin.clientX;
+        const dyPx = e.clientY - this.dragOrigin.clientY;
+        if (Math.hypot(dxPx, dyPx) > 4) this.didDrag = true;
+        const dxSvg = (dxPx / rect.width) * this.curVB[2];
+        const dySvg = (dyPx / rect.height) * this.curVB[3];
+        this.zoomMode = 'custom';
+        const next = this.clampVB([
+          this.dragOrigin.vbX - dxSvg,
+          this.dragOrigin.vbY - dySvg,
+          this.curVB[2],
+          this.curVB[3],
+        ]);
+        this.curVB = next;
+        this.targetVB = [...next];
+        svg.setAttribute('viewBox', this.curVB.map((v) => v.toFixed(1)).join(' '));
+      };
+
+      const onUp = () => {
+        if (this.dragOrigin) {
+          this.dragOrigin = null;
+          stage.style.cursor = 'grab';
+        }
+      };
+      stage.addEventListener('mousemove', onMove);
+      stage.addEventListener('mouseup', onUp);
+      stage.addEventListener('mouseleave', onUp);
+    }
 
     this.container.querySelectorAll('[data-wm-camp]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -673,18 +958,29 @@ export class WorldMapView {
 
     this.container.querySelectorAll('[data-wm-pick-camp]').forEach((el) => {
       el.addEventListener('click', () => {
+        if (this.didDrag) return;
         const cid = Number((el as HTMLElement).dataset.wmPickCamp);
         this.cb.onSelectCampaign(cid);
         this.setCampaign(cid);
       });
     });
 
+    this.container.querySelectorAll('[data-wm-setpiece]').forEach((el) => {
+      el.addEventListener('click', () => {
+        if (this.didDrag) return;
+        this.selectedSetpieceId = (el as HTMLElement).dataset.wmSetpiece || null;
+        this.render();
+      });
+    });
+
     this.container.querySelectorAll('[data-wm-stop]').forEach((el) => {
       el.addEventListener('click', () => {
+        if (this.didDrag) return;
         const idx = Number((el as HTMLElement).dataset.wmStop);
         this.selectedStopIndex = idx;
         this.journeyPlaying = false;
         this.journeyT = route.stops.length > 1 ? idx / (route.stops.length - 1) : 0;
+        this.lastNarrationIdx = -1;
         this.render();
       });
     });
@@ -693,6 +989,7 @@ export class WorldMapView {
       this.selectedStopIndex = (this.selectedStopIndex - 1 + route.stops.length) % route.stops.length;
       this.journeyPlaying = false;
       this.journeyT = route.stops.length > 1 ? this.selectedStopIndex / (route.stops.length - 1) : 0;
+      this.lastNarrationIdx = -1;
       this.render();
     });
 
@@ -700,6 +997,7 @@ export class WorldMapView {
       this.selectedStopIndex = (this.selectedStopIndex + 1) % route.stops.length;
       this.journeyPlaying = false;
       this.journeyT = route.stops.length > 1 ? this.selectedStopIndex / (route.stops.length - 1) : 0;
+      this.lastNarrationIdx = -1;
       this.render();
     });
 
@@ -709,6 +1007,7 @@ export class WorldMapView {
       this.selectedStopIndex = idx >= 0 ? idx : Math.max(0, fallback);
       this.journeyPlaying = false;
       this.journeyT = route.stops.length > 1 ? this.selectedStopIndex / (route.stops.length - 1) : 0;
+      this.lastNarrationIdx = -1;
       this.render();
     });
 
@@ -718,36 +1017,53 @@ export class WorldMapView {
       if (m) this.cb.onLaunchMission(m);
     });
 
+    document.getElementById('wmLaunchSetpieceBtn')?.addEventListener('click', () => {
+      const sp = this.getSetpiecePins().find((s) => s.mission.id === this.selectedSetpieceId);
+      if (sp) this.cb.onLaunchMission(sp.mission);
+    });
+
+    document.getElementById('wmJumpSetpieceCamp')?.addEventListener('click', () => {
+      const sp = this.getSetpiecePins().find((s) => s.mission.id === this.selectedSetpieceId);
+      if (sp) {
+        this.cb.onSelectCampaign(sp.mission.campaignId);
+        this.setCampaign(sp.mission.campaignId);
+      }
+    });
+
     document.getElementById('wmReplay')?.addEventListener('click', () => {
       this.journeyT = 0;
+      this.journeyTargetT = 1;
       this.journeyPlaying = true;
+      this.lastNarrationIdx = -1;
     });
 
     document.getElementById('wmZoomAuto')?.addEventListener('click', () => {
-      this.showAllCampaigns = false;
+      this.mode = 'campaign';
       this.zoomMode = 'auto';
       this.updateTargetViewBox(false);
       this.render();
     });
 
     document.getElementById('wmZoomWorld')?.addEventListener('click', () => {
-      this.showAllCampaigns = false;
+      this.mode = 'campaign';
       this.zoomMode = 'world';
       this.updateTargetViewBox(false);
       this.render();
     });
 
     document.getElementById('wmZoomCanaan')?.addEventListener('click', () => {
-      this.showAllCampaigns = false;
+      this.mode = 'campaign';
       this.zoomMode = 'canaan';
       this.updateTargetViewBox(false);
       this.render();
     });
 
+    document.getElementById('wmSetpiecesToggle')?.addEventListener('click', () => {
+      this.setMode(this.mode === 'setpieces' ? 'campaign' : 'setpieces');
+    });
+
     document.getElementById('wmAllToggle')?.addEventListener('click', () => {
-      this.showAllCampaigns = !this.showAllCampaigns;
-      this.updateTargetViewBox(false);
-      this.render();
+      this.setMode(this.mode === 'all' ? 'campaign' : 'all');
     });
 
     document.getElementById('wmFocusAbraham')?.addEventListener('click', () => {
@@ -767,9 +1083,8 @@ export class WorldMapView {
       const dt = Math.min(0.05, (now - this.lastTs) / 1000);
       this.lastTs = now;
 
-      // Smoothly interpolate viewBox toward targetVB
       const svg = document.getElementById('wmSvg');
-      if (svg) {
+      if (svg && !this.dragOrigin) {
         let changed = false;
         const lerp = Math.min(1, dt * 6.5);
         for (let i = 0; i < 4; i++) {
@@ -786,19 +1101,19 @@ export class WorldMapView {
         }
       }
 
-      // Animate traveler icon & glowing route progression
-      if (!this.showAllCampaigns) {
+      if (this.mode === 'campaign') {
         const pathEl = document.getElementById('wmRouteActive') as SVGPathElement | null;
         const travelerEl = document.getElementById('wmTraveler');
         if (pathEl && travelerEl) {
           const len = pathEl.getTotalLength();
           if (len > 0) {
             if (this.journeyPlaying) {
-              this.journeyT += dt * 0.14; // ~7s smooth majestic trek across the map
-              if (this.journeyT >= 1) {
-                this.journeyT = 1;
+              this.journeyT += dt * 0.14;
+              if (this.journeyT >= this.journeyTargetT) {
+                this.journeyT = this.journeyTargetT;
                 this.journeyPlaying = false;
               }
+              this.updateLiveRibbon(getLang());
             }
             const clampedT = Math.max(0, Math.min(1, this.journeyT));
             pathEl.style.strokeDasharray = `${len.toFixed(1)}`;

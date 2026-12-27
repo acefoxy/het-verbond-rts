@@ -22,7 +22,7 @@ import { FogOfWar } from '../render/FogOfWar';
 import { HomeCityScene } from '../render/HomeCityScene';
 import { GraphicsQuality } from '../render/PostFX';
 import { getPortraitSvg, RES_ICONS } from './icons';
-import { WorldMapView } from './WorldMapView';
+import { WorldMapMode, WorldMapView } from './WorldMapView';
 
 export interface UIAppCallbacks {
   onStartGame: (config: GameConfig, restoreSnap?: SavedGameSnapshot) => void;
@@ -42,6 +42,8 @@ export class GameUI {
 
   // Menu state
   private menuTab: 'worldmap' | 'flagship' | 'campaigns' | 'skirmish' | 'codex' = 'worldmap';
+  private worldMapMode: WorldMapMode = 'campaign';
+  private lastCompletedMissionId: string | null = null;
   private selectedCampaignId = 1;
   private homeFaction: FactionId = 'juda';
   private homeAge: AgeNumber = 3;
@@ -73,7 +75,7 @@ export class GameUI {
     this.disposeHomeCity();
     this.disposeWorldMap();
     const lang = getLang();
-    const isMap = this.menuTab === 'worldmap';
+    const isMap = this.menuTab === 'worldmap' || this.menuTab === 'flagship';
     this.root.innerHTML = `
       <div class="menu-screen ${isMap ? 'menu-screen-worldmap' : ''}">
         <div class="menu-bg-3d" id="homeCityCanvas"></div>
@@ -160,6 +162,8 @@ export class GameUI {
     (['worldmap', 'flagship', 'campaigns', 'skirmish', 'codex'] as const).forEach((tabId) => {
       document.getElementById(`tab_${tabId}`)?.addEventListener('click', () => {
         this.menuTab = tabId;
+        if (tabId === 'flagship') this.worldMapMode = 'setpieces';
+        else if (tabId === 'worldmap') this.worldMapMode = 'campaign';
         this.showMainMenu();
       });
     });
@@ -194,47 +198,34 @@ export class GameUI {
     if (!body) return;
     this.disposeWorldMap();
 
-    if (this.menuTab === 'worldmap') {
-      this.worldMap = new WorldMapView(body, this.selectedCampaignId, {
-        onSelectCampaign: (cid) => {
-          this.selectedCampaignId = cid;
+    if (this.menuTab === 'worldmap' || this.menuTab === 'flagship') {
+      const marchFrom = this.lastCompletedMissionId;
+      this.lastCompletedMissionId = null;
+      this.worldMap = new WorldMapView(
+        body,
+        this.selectedCampaignId,
+        {
+          onSelectCampaign: (cid) => {
+            this.selectedCampaignId = cid;
+          },
+          onLaunchMission: (m) => {
+            this.pendingBriefingMission = m;
+            this.showBriefingModal();
+          },
+          onSwitchToListView: () => {
+            this.menuTab = 'campaigns';
+            this.showMainMenu();
+          },
         },
-        onLaunchMission: (m) => {
-          this.pendingBriefingMission = m;
-          this.showBriefingModal();
-        },
-        onSwitchToListView: () => {
-          this.menuTab = 'campaigns';
-          this.showMainMenu();
-        },
-      });
+        {
+          initialMode: this.menuTab === 'flagship' ? 'setpieces' : this.worldMapMode,
+          marchFromMissionId: marchFrom,
+        }
+      );
       return;
     }
 
-    if (this.menuTab === 'flagship') {
-      const flagships: MissionDefinition[] = [];
-      for (const c of CAMPAIGNS) {
-        for (const m of c.missions) if (m.isFlagship) flagships.push(m);
-      }
-      body.innerHTML = `
-        <h2 style="margin:0 0 4px; color:var(--gold)">${t('flagshipHeader')}</h2>
-        <p style="margin:0; font-size:12px; color:#cbb996">${t('flagshipSub')}</p>
-        <div class="flagship-grid">
-          ${flagships
-            .map(
-              (m) => `
-            <div class="flagship-item">
-              <span class="badge">${m.scripture} · ${m.template}</span>
-              <h3>${tFlagship(m.flagshipKey, 'title', m.title)}</h3>
-              <p>${tFlagship(m.flagshipKey, 'briefing', m.briefing)}</p>
-              <button class="primary" data-launch-mission="${m.id}">${t('playMission')}</button>
-            </div>
-          `
-            )
-            .join('')}
-        </div>
-      `;
-    } else if (this.menuTab === 'campaigns') {
+    if (this.menuTab === 'campaigns') {
       const cur = CAMPAIGNS.find((c) => c.id === this.selectedCampaignId) || CAMPAIGNS[0];
       const prog = loadCampaignProgress();
       body.innerHTML = `
@@ -283,6 +274,7 @@ export class GameUI {
         });
       });
       document.getElementById('btnOpenCampWorldMap')?.addEventListener('click', () => {
+        this.worldMapMode = 'campaign';
         this.menuTab = 'worldmap';
         this.showMainMenu();
       });
@@ -949,7 +941,13 @@ export class GameUI {
         </div>
       `;
       document.getElementById('btnBackWorldMap')?.addEventListener('click', () => {
-        if (engine.config.mission) this.selectedCampaignId = engine.config.mission.campaignId;
+        if (engine.config.mission) {
+          this.selectedCampaignId = engine.config.mission.campaignId;
+          if (engine.gameOver?.victory) {
+            this.lastCompletedMissionId = engine.config.mission.id;
+          }
+        }
+        this.worldMapMode = 'campaign';
         this.menuTab = 'worldmap';
         this.cb.onExitToMenu();
       });

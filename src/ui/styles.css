@@ -628,7 +628,38 @@ button.danger {
   border: 2px solid #8a6c34;
   background: #223b47;
   overflow: hidden;
+  cursor: grab;
   box-shadow: inset 0 0 24px rgba(18, 11, 5, 0.55);
+}
+.wm-live-ribbon {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  pointer-events: none;
+  padding: 5px 14px;
+  font-size: 12px;
+  color: #f6e8c8;
+  background: rgba(24, 16, 10, 0.88);
+  border: 1px solid rgba(212, 179, 106, 0.72);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  max-width: calc(100% - 28px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wm-pan-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  z-index: 3;
+  pointer-events: none;
+  font-size: 10px;
+  color: rgba(240, 226, 192, 0.82);
+  background: rgba(20, 14, 9, 0.68);
+  padding: 3px 8px;
+  border: 1px solid rgba(138, 112, 56, 0.45);
 }
 .wm-svg {
   width: 100%;
