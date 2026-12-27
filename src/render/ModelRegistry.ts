@@ -1,7 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-export type ModelKey = 'palm_tree' | 'market' | 'boulder' | 'fern' | 'amphora' | 'barrel';
+export type ModelKey =
+  | 'palm_tree'
+  | 'market'
+  | 'boulder'
+  | 'fern'
+  | 'amphora'
+  | 'barrel'
+  | 'bush'
+  | 'fire_pit'
+  | 'crate'
+  | 'lantern'
+  | 'bucket'
+  | 'dead_trunk';
 
 const MODEL_FILES: Record<ModelKey, string> = {
   palm_tree: './models/palm_tree.glb',
@@ -10,6 +22,12 @@ const MODEL_FILES: Record<ModelKey, string> = {
   fern: './models/ph/fern_02/fern_02_1k.gltf',
   amphora: './models/ph/antique_ceramic_vase_01/antique_ceramic_vase_01_1k.gltf',
   barrel: './models/ph/barrel_03/barrel_03_1k.gltf',
+  bush: './models/ph/wild_rooibos_bush/wild_rooibos_bush_1k.gltf',
+  fire_pit: './models/ph/stone_fire_pit/stone_fire_pit_1k.gltf',
+  crate: './models/ph/wooden_crate_01/wooden_crate_01_1k.gltf',
+  lantern: './models/ph/wooden_lantern_01/wooden_lantern_01_1k.gltf',
+  bucket: './models/ph/wooden_bucket_01/wooden_bucket_01_1k.gltf',
+  dead_trunk: './models/ph/dead_tree_trunk/dead_tree_trunk_1k.gltf',
 };
 
 interface NormalizedAsset {

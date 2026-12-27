@@ -455,7 +455,7 @@ export interface NotificationItem {
 }
 
 export type HudLayoutMode = 'default' | 'classic' | 'compact';
-export type CameraPreset = 'classic' | 'panoramic';
+export type CameraPreset = 'classic' | 'panoramic' | 'cinematic';
 
 export interface GameConfig {
   mode: 'campaign' | 'skirmish';

@@ -5,7 +5,7 @@ import { GameEngine } from './engine/GameEngine';
 import { restoreEngineFromSnapshot, SavedGameSnapshot } from './engine/SaveManager';
 import { SkirmishAI } from './engine/SkirmishAI';
 import { setupCampaignMission } from './missions/MissionController';
-import { GraphicsQuality } from './render/PostFX';
+import { AtmospherePreset, GraphicsQuality } from './render/PostFX';
 import { WorldRenderer } from './render/WorldRenderer';
 import { GameUI } from './ui/GameUI';
 
@@ -49,6 +49,9 @@ class HetVerbondApp {
         const next = order[(order.indexOf(cur) + 1) % order.length];
         this.renderer?.setGraphicsQuality(next);
         return next;
+      },
+      onCycleAtmosphere: (): AtmospherePreset => {
+        return this.renderer?.cycleAtmosphere() || 'day';
       },
     });
     this.bindGlobalHotkeys();
@@ -112,6 +115,7 @@ class HetVerbondApp {
 
     const viewport = this.ui.mountGameShell();
     this.renderer = new WorldRenderer(viewport, this.engine);
+    this.ui.atmospherePreset = this.renderer.atmosphere.preset;
     this.bindViewportInput(viewport);
     this.sound.startMusic(this.engine.players[0].age, this.engine.players[0].trouw);
 

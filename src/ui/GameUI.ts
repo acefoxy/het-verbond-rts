@@ -20,7 +20,7 @@ import { loadCampaignProgress, loadGameSnapshot, SavedGameSnapshot, saveGameSnap
 import { getLang, setLang, t, tAgeName, tFactionName, tFlagship, tMapName, tMeterName, toggleLang, tWindowName } from '../i18n';
 import { FogOfWar } from '../render/FogOfWar';
 import { HomeCityScene } from '../render/HomeCityScene';
-import { GraphicsQuality } from '../render/PostFX';
+import { AtmospherePreset, GraphicsQuality } from '../render/PostFX';
 import { getPortraitSvg, RES_ICONS } from './icons';
 import { WorldMapMode, WorldMapView } from './WorldMapView';
 
@@ -32,6 +32,7 @@ export interface UIAppCallbacks {
   onSelectBuildKind: (kind: BuildingKind | null) => void;
   onToggleMute: () => boolean;
   onCycleGraphics: () => GraphicsQuality;
+  onCycleAtmosphere: () => AtmospherePreset;
 }
 
 export class GameUI {
@@ -60,6 +61,7 @@ export class GameUI {
   // In-game HUD state
   public hudLayout: HudLayoutMode = 'default';
   public gfxQuality: GraphicsQuality = 'high';
+  public atmospherePreset: AtmospherePreset = 'day';
   public placingKind: BuildingKind | null = null;
   private showIdolatryModal = false;
   private showAgeUpModal = false;
@@ -626,7 +628,7 @@ export class GameUI {
       primaryUnit?.id, Math.round(primaryUnit?.hp || 0), Math.ceil(primaryUnit?.smallCooldown || 0), Math.ceil(primaryUnit?.largeCooldown || 0),
       selBldg?.id, Math.round(selBldg?.progress || 0), selBldg?.trainQueue.length, idleWorkerCount, selectedWorkerIds.length,
       this.placingKind, engine.notifications[0]?.id, engine.objectives.map((o) => (o.progressText || '') + o.completed).join('|'),
-      engine.paused, engine.isNight, getLang(), this.gfxQuality,
+      engine.paused, engine.isNight, getLang(), this.gfxQuality, this.atmospherePreset,
     ].join(';');
 
     if (snapKey !== this.lastHudHtml) {
@@ -658,6 +660,16 @@ export class GameUI {
           <div class="hud-controls">
             <button id="btnCamClassic">Classic</button>
             <button id="btnCamPano">Panoramic</button>
+            <button id="btnCamCine">Cinematic</button>
+            <button id="btnCycleAtmos" class="primary">${
+              this.atmospherePreset === 'golden'
+                ? '🌅 Golden'
+                : this.atmospherePreset === 'night'
+                ? '🌙 Night'
+                : this.atmospherePreset === 'storm'
+                ? '🌧 Storm'
+                : '☀ Day'
+            }</button>
             <button id="btnCycleForm">${t('formation')}: ${engine.activeFormation}</button>
             <button id="btnCycleGfx">GFX: ${this.gfxQuality.toUpperCase()}</button>
             <button id="btnCycleLayout">HUD: ${this.hudLayout}</button>
@@ -761,6 +773,11 @@ export class GameUI {
   private bindHudEvents(engine: GameEngine, primaryUnitId: string | null, selBldgId: string | null, selectedWorkerIds: string[]): void {
     document.getElementById('btnCamClassic')?.addEventListener('click', () => this.cb.onCameraPreset('classic'));
     document.getElementById('btnCamPano')?.addEventListener('click', () => this.cb.onCameraPreset('panoramic'));
+    document.getElementById('btnCamCine')?.addEventListener('click', () => this.cb.onCameraPreset('cinematic'));
+    document.getElementById('btnCycleAtmos')?.addEventListener('click', () => {
+      this.atmospherePreset = this.cb.onCycleAtmosphere();
+      this.lastHudHtml = '';
+    });
     document.getElementById('btnCycleForm')?.addEventListener('click', () => {
       const order: ('line' | 'wedge' | 'box')[] = ['line', 'wedge', 'box'];
       engine.activeFormation = order[(order.indexOf(engine.activeFormation) + 1) % order.length];

@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { MAP_TYPES } from '../data/ages';
 import { BuildingKind, CameraPreset, ResourceNode, WaterPoint } from '../data/types';
 import { GameEngine } from '../engine/GameEngine';
+import { AtmosphereController } from './AtmosphereController';
 import { createDetailedBuilding } from './BuildingFactory';
 import { buildRichEnvironment, createDetailedTree, createReflectiveWaterDisc, EnvironmentHandles } from './EnvironmentBuilder';
+import { FireSmokeFX } from './FireSmokeFX';
 import { FogOfWar } from './FogOfWar';
 import { modelRegistry } from './ModelRegistry';
-import { applyOutdoorHDRI, GraphicsQuality, PostFXPipeline } from './PostFX';
+import { AtmospherePreset, GraphicsQuality, PostFXPipeline } from './PostFX';
 import { getPBRMaterials } from './TextureAtlas';
 import { createDetailedUnit } from './UnitFactory';
 
@@ -28,6 +30,8 @@ export class WorldRenderer {
   private hemiLight!: THREE.HemisphereLight;
   private env!: EnvironmentHandles;
   private postFX!: PostFXPipeline;
+  public atmosphere!: AtmosphereController;
+  public fireSmoke!: FireSmokeFX;
   private animTime = 0;
   private weatherPoints: THREE.Points | null = null;
   private clickMarkerMeshes = new Map<string, THREE.Mesh>();
@@ -75,7 +79,6 @@ export class WorldRenderer {
     container.appendChild(this.renderer.domElement);
 
     this.setupLights();
-    applyOutdoorHDRI(this.renderer, this.scene);
     this.env = buildRichEnvironment(this.scene, this.engine);
     this.fogOfWar = new FogOfWar(this.engine.mapSize, this.scene, (x, z) => this.engine.getElevationAt(x, z));
     this.postFX = new PostFXPipeline(
@@ -85,6 +88,16 @@ export class WorldRenderer {
       container.clientWidth,
       Math.max(1, container.clientHeight)
     );
+    this.atmosphere = new AtmosphereController(
+      this.scene,
+      this.renderer,
+      this.env.sky,
+      this.sunLight,
+      this.hemiLight,
+      this.postFX,
+      this.engine
+    );
+    this.fireSmoke = new FireSmokeFX(this.scene);
     this.setGraphicsQuality('high');
     this.initWeatherParticles();
     this.focusOnPlayerBase();
@@ -98,23 +111,30 @@ export class WorldRenderer {
   }
 
   private setupLights(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xfff2d2, 0x6e5536, 0.78);
+    this.hemiLight = new THREE.HemisphereLight(0xbadbff, 0x826846, 0.82);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffefc2, 1.85);
+    this.sunLight = new THREE.DirectionalLight(0xfff3d4, 2.35);
     this.sunLight.position.set(58, 78, 44);
     this.sunLight.castShadow = true;
+    // Tight camera-tracking frustum (d=46) -> 4x sharper architectural & tree shadows!
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 250;
-    const d = 84;
+    this.sunLight.shadow.camera.far = 230;
+    const d = 46;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+  }
+
+  public cycleAtmosphere(): AtmospherePreset {
+    return this.atmosphere.cyclePreset();
   }
 
   public focusOnPlayerBase(): void {
@@ -202,23 +222,30 @@ export class WorldRenderer {
 
   public render(dt: number): void {
     this.animTime += dt;
-    for (const w of this.env.waters) {
-      w.material.uniforms['time'].value += dt * 0.65;
-    }
-    this.env.grass.update(this.animTime, this.engine.isNight);
+    this.env.grass.update(this.animTime, this.atmosphere.preset === 'night');
     // Gently drift high-altitude clouds across the sky
     for (const c of this.env.clouds.children) {
       c.position.x += dt * 1.1;
-      if (c.position.x > 115) c.position.x = -115;
+      if (c.position.x > 125) c.position.x = -125;
+    }
+    // Glide river boats smoothly along rivers with gentle wave rocking (Panels 1, 2, 6!)
+    for (const b of this.env.boats) {
+      b.group.position.z += b.speed * dt;
+      if (b.group.position.z > b.maxZ) b.group.position.z = b.minZ;
+      if (b.group.position.z < b.minZ) b.group.position.z = b.maxZ;
+      b.group.position.x = b.baseX + Math.sin(this.animTime * 0.8 + b.phase) * 0.45;
+      b.group.position.y = -0.03 + Math.sin(this.animTime * 2.1 + b.phase) * 0.06;
+      b.group.rotation.z = Math.sin(this.animTime * 1.6 + b.phase) * 0.045;
     }
     this.updateCamera(dt);
-    this.updateLighting();
+    this.atmosphere.update(dt, this.cameraTarget, this.env.waters);
     this.fogOfWar.update(this.engine, dt);
     this.syncWaterPoints();
     this.syncNodes();
-    this.syncBuildings();
+    this.syncBuildings(dt);
     this.syncUnits();
     this.syncProjectilesAndEffects();
+    this.fireSmoke.update(dt);
     this.updateWorkParticles(dt);
     this.updateWeather(dt);
     this.postFX.render();
@@ -238,8 +265,9 @@ export class WorldRenderer {
     this.cameraTarget.x = Math.max(-limit, Math.min(limit, this.cameraTarget.x));
     this.cameraTarget.z = Math.max(-limit, Math.min(limit, this.cameraTarget.z));
 
-    const baseDist = this.cameraPreset === 'panoramic' ? 56 : 33;
-    const baseHeight = this.cameraPreset === 'panoramic' ? 46 : 26;
+    const baseDist = this.cameraPreset === 'panoramic' ? 56 : this.cameraPreset === 'cinematic' ? 35 : 33;
+    const baseHeight = this.cameraPreset === 'panoramic' ? 46 : this.cameraPreset === 'cinematic' ? 12.5 : 26;
+    const lookYOff = this.cameraPreset === 'cinematic' ? 3.2 : 0;
     const dist = baseDist * this.cameraZoom;
     const height = baseHeight * this.cameraZoom;
 
@@ -249,29 +277,7 @@ export class WorldRenderer {
       ty + height,
       this.cameraTarget.z + Math.cos(this.cameraYaw) * dist
     );
-    this.camera.lookAt(this.cameraTarget.x, ty, this.cameraTarget.z);
-  }
-
-  private updateLighting(): void {
-    const mapInfo = MAP_TYPES[this.engine.config.mapType];
-    const skyU = this.env.sky.material.uniforms;
-    if (this.engine.isNight) {
-      skyU['turbidity'].value = 10.0;
-      skyU['rayleigh'].value = 0.15;
-      (this.scene.fog as THREE.FogExp2).color.setHex(0x162036);
-      this.sunLight.color.setHex(0x88b0e0);
-      this.sunLight.intensity = 0.72;
-      this.hemiLight.intensity = 0.35;
-      this.renderer.toneMappingExposure = 0.72;
-    } else {
-      skyU['turbidity'].value = mapInfo.isDesert ? 6.5 : 4.2;
-      skyU['rayleigh'].value = 1.85;
-      (this.scene.fog as THREE.FogExp2).color.setHex(mapInfo.ambientHex);
-      this.sunLight.color.setHex(0xfff1cc);
-      this.sunLight.intensity = 1.9;
-      this.hemiLight.intensity = 0.75;
-      this.renderer.toneMappingExposure = 1.08;
-    }
+    this.camera.lookAt(this.cameraTarget.x, ty + lookYOff, this.cameraTarget.z);
   }
 
   private syncWaterPoints(): void {
@@ -317,7 +323,7 @@ export class WorldRenderer {
     } else if (wp.kind === 'oasis') {
       for (let i = 0; i < 4; i++) {
         const ang = i * 1.55 + 0.3;
-        const palm = createDetailedTree(true);
+        const palm = createDetailedTree(true, i + wp.x * 0.2);
         palm.position.set(Math.cos(ang) * 4.2, 0, Math.sin(ang) * 4.2);
         palm.rotation.y = ang + Math.PI;
         palm.scale.setScalar(0.9 + (i % 2) * 0.2);
@@ -366,7 +372,7 @@ export class WorldRenderer {
 
     if (node.type === 'wood') {
       const isPalm = MAP_TYPES[this.engine.config.mapType].isDesert;
-      g.add(createDetailedTree(isPalm));
+      g.add(createDetailedTree(isPalm, node.x * 7 + node.z * 13));
     } else if (node.type === 'food') {
       // Soft feathered harvestable wild grain & bush cluster (no hard yellow squares!)
       const patchMat = mats.wheatField.clone();
@@ -421,8 +427,12 @@ export class WorldRenderer {
     return g;
   }
 
-  private syncBuildings(): void {
+  private syncBuildings(dt: number): void {
     const activeIds = new Set<string>();
+    const burningIds = new Set<string>();
+    const doEmit = this.fireSmoke.shouldEmit(dt);
+    const tmpWorld = new THREE.Vector3();
+
     for (const b of this.engine.buildings) {
       activeIds.add(b.id);
       const entry = this.buildingMeshes.get(b.id);
@@ -442,27 +452,41 @@ export class WorldRenderer {
       const sel = cur.group.getObjectByName('selRing');
       if (sel) sel.visible = b.selected;
 
-      // Animate waving cloth faction banner in the breeze
       const flag = cur.group.getObjectByName('bannerFlag');
       if (flag) {
         flag.rotation.y = Math.sin(this.animTime * 4.2 + b.x * 0.5) * 0.24;
       }
 
-      // Chimney & campfire smoke on Smithies / Tent Camps + Fire/Smoke on damaged buildings
-      if (b.completed && (b.kind === 'smithy' || b.kind === 'tent_camp') && Math.random() < 0.04 && this.workParticles.length < 75) {
-        this.spawnWorkParticle(b.x + (b.kind === 'smithy' ? 0.8 : 0), y + (b.kind === 'smithy' ? 4.2 : 0.9), b.z, 0x9e958b);
-      }
-      if (b.completed && b.hp < b.maxHp * 0.55 && Math.random() < 0.08 && this.workParticles.length < 75) {
-        this.spawnWorkParticle(
-          b.x + (Math.random() - 0.5) * 2.2,
-          y + 2.2,
-          b.z + (Math.random() - 0.5) * 2.2,
-          Math.random() < 0.45 ? 0xf27d29 : 0x3b3530
-        );
+      // Volumetric Fire, Billowing Dark Smoke & Hearth Chimneys (Panel 9!)
+      if (b.completed && doEmit) {
+        const hpRatio = b.hp / Math.max(1, b.maxHp);
+        if (hpRatio < 0.75) {
+          burningIds.add(b.id);
+          const dmgRatio = Math.min(1, (0.75 - hpRatio) / 0.65);
+          this.fireSmoke.emitBurningBuilding(b.id, b.x, y, b.z, 2.4, dmgRatio);
+        }
+
+        const hearthFlame = cur.group.getObjectByName('hearthFlame');
+        if (hearthFlame) {
+          hearthFlame.getWorldPosition(tmpWorld);
+          this.fireSmoke.emitHearth(tmpWorld.x, tmpWorld.y, tmpWorld.z, true);
+        }
+        const hearthSmoke = cur.group.getObjectByName('hearthSmoke');
+        if (hearthSmoke) {
+          hearthSmoke.getWorldPosition(tmpWorld);
+          this.fireSmoke.emitHearth(tmpWorld.x, tmpWorld.y, tmpWorld.z, false);
+        }
       }
     }
+
+    if (doEmit) {
+      this.fireSmoke.pruneLights(burningIds);
+    }
+
     for (const [id, entry] of this.buildingMeshes) {
       if (!activeIds.has(id)) {
+        // Dramatic fire & smoke burst when a building is destroyed!
+        this.fireSmoke.spawnExplosion(entry.group.position.x, entry.group.position.y, entry.group.position.z, 1.35);
         this.scene.remove(entry.group);
         this.buildingMeshes.delete(id);
       }
@@ -842,6 +866,7 @@ export class WorldRenderer {
 
   public dispose(): void {
     this.unsubModels?.();
+    this.fireSmoke?.dispose();
     this.postFX?.dispose();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);

@@ -7,51 +7,75 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 export type GraphicsQuality = 'ultra' | 'high' | 'low';
+export type AtmospherePreset = 'day' | 'golden' | 'night' | 'storm';
 
-let _cachedEnvMap: THREE.Texture | null = null;
-let _envLoading = false;
-const _envListeners: ((tex: THREE.Texture) => void)[] = [];
+const HDRI_PATHS: Record<AtmospherePreset, string> = {
+  day: './env/sky_outdoor.hdr',
+  golden: './env/sky_sunset.hdr',
+  night: './env/sky_night.hdr',
+  storm: './env/sky_storm.hdr',
+};
+
+const _envCache = new Map<AtmospherePreset, THREE.Texture>();
+const _envLoading = new Set<AtmospherePreset>();
+const _envWaiters = new Map<AtmospherePreset, ((tex: THREE.Texture) => void)[]>();
 
 /**
- * Loads the real Poly Haven CC0 outdoor HDRI once and converts it via PMREMGenerator
- * into a crisp Image-Based Lighting (IBL) cubemap for realistic metallic, stone & water reflections.
+ * Loads & caches any of the 4 Poly Haven 1K CC0 HDRIs (Day, Golden Hour, Moonlit Night, Storm)
+ * and converts it via PMREMGenerator into a physical IBL environment map.
  */
-export function applyOutdoorHDRI(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
-  if (_cachedEnvMap) {
-    scene.environment = _cachedEnvMap;
+export function applyAtmosphereHDRI(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  preset: AtmospherePreset = 'day'
+): void {
+  const cached = _envCache.get(preset);
+  if (cached) {
+    scene.environment = cached;
     return;
   }
-  _envListeners.push((tex) => {
+  const waiters = _envWaiters.get(preset) || [];
+  waiters.push((tex) => {
     scene.environment = tex;
   });
-  if (_envLoading) return;
-  _envLoading = true;
+  _envWaiters.set(preset, waiters);
+
+  if (_envLoading.has(preset)) return;
+  _envLoading.add(preset);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
 
   new RGBELoader().load(
-    './env/sky_outdoor.hdr',
+    HDRI_PATHS[preset],
     (hdrTex) => {
       const envRT = pmrem.fromEquirectangular(hdrTex);
-      _cachedEnvMap = envRT.texture;
+      _envCache.set(preset, envRT.texture);
       hdrTex.dispose();
       pmrem.dispose();
-      for (const fn of _envListeners) fn(_cachedEnvMap);
-      _envListeners.length = 0;
+      const fns = _envWaiters.get(preset) || [];
+      for (const fn of fns) fn(envRT.texture);
+      _envWaiters.delete(preset);
+      _envLoading.delete(preset);
     },
     undefined,
     () => {
       pmrem.dispose();
+      _envLoading.delete(preset);
     }
   );
 }
 
+/** Backwards-compatible helper for HomeCityScene */
+export function applyOutdoorHDRI(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+  applyAtmosphereHDRI(renderer, scene, 'day');
+}
+
 /**
- * Cinematic Post-Processing pipeline:
- * - Ultra: RenderPass -> GTAOPass (Ground Truth Ambient Occlusion) -> UnrealBloomPass -> OutputPass
- * - High:  RenderPass -> UnrealBloomPass -> OutputPass
- * - Low:   Direct WebGLRenderer.render (fastest for older GPUs)
+ * AAA Post-Processing Pipeline:
+ * - Ultra: RenderPass -> GTAOPass (14 samples) -> UnrealBloomPass -> OutputPass
+ * - High:  RenderPass -> GTAOPass (8 samples, crisp crevice shadows!) -> UnrealBloomPass -> OutputPass
+ * - Low:   Direct WebGLRenderer.render (fastest for integrated GPUs)
  */
 export class PostFXPipeline {
   public quality: GraphicsQuality = 'high';
@@ -61,6 +85,7 @@ export class PostFXPipeline {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private bloomMult = 1.0;
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -79,20 +104,19 @@ export class PostFXPipeline {
     this.gtaoPass = new GTAOPass(scene, camera, width, height);
     this.gtaoPass.output = GTAOPass.OUTPUT.Default;
     this.gtaoPass.updateGtaoMaterial({
-      radius: 0.65,
-      distanceExponent: 1.8,
-      thickness: 1.4,
-      scale: 1.0,
-      samples: 12,
+      radius: 0.72,
+      distanceExponent: 1.75,
+      thickness: 1.35,
+      scale: 1.05,
+      samples: 10,
     });
-    this.gtaoPass.enabled = false; // enabled in Ultra
     this.composer.addPass(this.gtaoPass);
 
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.22, // subtle warm golden glow
-      0.45,
-      0.86
+      0.24,
+      0.48,
+      0.84
     );
     this.composer.addPass(this.bloomPass);
 
@@ -100,17 +124,38 @@ export class PostFXPipeline {
     this.setQuality('high');
   }
 
+  public setBloomMultiplier(mult: number, threshold = 0.84): void {
+    this.bloomMult = mult;
+    this.bloomPass.threshold = threshold;
+    const base = this.quality === 'ultra' ? 0.30 : 0.23;
+    this.bloomPass.strength = base * this.bloomMult;
+  }
+
   public setQuality(q: GraphicsQuality): void {
     this.quality = q;
     if (q === 'ultra') {
       this.gtaoPass.enabled = true;
+      this.gtaoPass.updateGtaoMaterial({
+        radius: 0.8,
+        distanceExponent: 1.7,
+        thickness: 1.45,
+        scale: 1.1,
+        samples: 14,
+      });
       this.bloomPass.enabled = true;
-      this.bloomPass.strength = 0.28;
+      this.bloomPass.strength = 0.30 * this.bloomMult;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     } else if (q === 'high') {
-      this.gtaoPass.enabled = false;
+      this.gtaoPass.enabled = true;
+      this.gtaoPass.updateGtaoMaterial({
+        radius: 0.65,
+        distanceExponent: 1.8,
+        thickness: 1.3,
+        scale: 0.95,
+        samples: 8,
+      });
       this.bloomPass.enabled = true;
-      this.bloomPass.strength = 0.22;
+      this.bloomPass.strength = 0.23 * this.bloomMult;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     } else {
       this.gtaoPass.enabled = false;

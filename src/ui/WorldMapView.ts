@@ -43,6 +43,7 @@ export class WorldMapView {
   private cb: WorldMapCallbacks;
   private campaignId: number;
   private mode: WorldMapMode;
+  private mapStyle: 'satellite' | 'parchment' = 'satellite';
   private zoomMode: 'auto' | 'world' | 'canaan' | 'custom' = 'auto';
   private selectedStopIndex = 0;
   private selectedSetpieceId: string | null = null;
@@ -292,6 +293,7 @@ export class WorldMapView {
 
   private renderTerritoriesLayer(eraKey: CampaignRoute['eraKey'], scale: number, lang: 'en' | 'nl'): string {
     const realms = ERA_TERRITORIES[eraKey] || [];
+    const isSat = this.mapStyle === 'satellite';
     return realms
       .map((r) => {
         const lbl = lang === 'en' ? r.nameEn : r.nameNl;
@@ -300,7 +302,7 @@ export class WorldMapView {
             <path d="${r.path}" fill="${r.color}" stroke="${r.stroke}" stroke-width="${1.8 * scale}" stroke-dasharray="${6 * scale} ${3 * scale}" stroke-linejoin="round"/>
             <text x="${r.labelX}" y="${r.labelY}" font-size="${9.8 * scale}" font-family="Georgia, serif" font-weight="bold"
                   letter-spacing="${1.8 * scale}" fill="${r.stroke}" text-anchor="middle"
-                  stroke="rgba(242, 224, 182, 0.72)" stroke-width="${2.2 * scale}" paint-order="stroke">${lbl}</text>
+                  stroke="${isSat ? 'rgba(10, 14, 20, 0.86)' : 'rgba(242, 224, 182, 0.78)'}" stroke-width="${2.6 * scale}" paint-order="stroke">${lbl}</text>
           </g>
         `;
       })
@@ -332,6 +334,7 @@ export class WorldMapView {
 
     const territoryEraKey: CampaignRoute['eraKey'] =
       this.mode === 'campaign' ? route.eraKey : 'empires';
+    const isSat = this.mapStyle === 'satellite';
 
     const mapSvgContent = `
       <defs>
@@ -345,13 +348,14 @@ export class WorldMapView {
           <stop offset="55%" stop-color="#2b4a58"/>
           <stop offset="100%" stop-color="#1f3844"/>
         </linearGradient>
-        <radialGradient id="wmFertile" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#6c8b47" stop-opacity="0.34"/>
-          <stop offset="100%" stop-color="#6c8b47" stop-opacity="0"/>
+        <radialGradient id="wmCityLight" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#ffe899" stop-opacity="0.92"/>
+          <stop offset="45%" stop-color="#ffaa38" stop-opacity="0.42"/>
+          <stop offset="100%" stop-color="#ff8820" stop-opacity="0"/>
         </radialGradient>
-        <radialGradient id="wmDesert" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#c99e56" stop-opacity="0.42"/>
-          <stop offset="100%" stop-color="#c99e56" stop-opacity="0"/>
+        <radialGradient id="wmVignette" cx="50%" cy="50%" r="72%">
+          <stop offset="62%" stop-color="rgba(0,0,0,0)"/>
+          <stop offset="100%" stop-color="rgba(6,12,20,0.48)"/>
         </radialGradient>
         <filter id="wmGlow" x="-30%" y="-30%" width="160%" height="160%">
           <feGaussianBlur stdDeviation="3.2" result="blur"/>
@@ -361,15 +365,37 @@ export class WorldMapView {
           </feMerge>
         </filter>
         <filter id="wmShadow" x="-25%" y="-25%" width="150%" height="150%">
-          <feDropShadow dx="0" dy="1.8" stdDeviation="2.0" flood-color="#140c05" flood-opacity="0.65"/>
+          <feDropShadow dx="0" dy="1.8" stdDeviation="2.0" flood-color="#0a0602" flood-opacity="0.78"/>
+        </filter>
+        <filter id="wmCloudBlur">
+          <feGaussianBlur stdDeviation="7"/>
         </filter>
       </defs>
 
-      <!-- Aged Parchment Landmass -->
-      <rect x="0" y="0" width="1200" height="680" fill="url(#wmParchment)"/>
+      ${
+        isSat
+          ? `
+        <!-- 4K Satellite-Painted Topographic Relief Base (Matches Reference Panel 11!) -->
+        <image href="./textures/worldmap_satellite.jpg" x="0" y="0" width="1200" height="680" preserveAspectRatio="none"/>
+        <!-- Subtle warm cinematic ocean & relief contrast vignette -->
+        <rect x="0" y="0" width="1200" height="680" fill="url(#wmVignette)" pointer-events="none"/>
+        <!-- Drifting Translucent High-Altitude Cloud Wisps -->
+        <g id="wmCloudLayer" opacity="0.22" filter="url(#wmCloudBlur)" pointer-events="none">
+          <ellipse cx="180" cy="210" rx="135" ry="26" transform="rotate(-12 180 210)" fill="#ffffff"/>
+          <ellipse cx="260" cy="225" rx="95" ry="18" transform="rotate(-8 260 225)" fill="#e8f4ff"/>
+          <ellipse cx="760" cy="120" rx="160" ry="28" transform="rotate(14 760 120)" fill="#ffffff"/>
+          <ellipse cx="960" cy="540" rx="140" ry="24" transform="rotate(-16 960 540)" fill="#e6f2ff"/>
+          <ellipse cx="520" cy="490" rx="125" ry="22" transform="rotate(8 520 490)" fill="#fff8eb"/>
+        </g>
+      `
+          : `
+        <rect x="0" y="0" width="1200" height="680" fill="url(#wmParchment)"/>
+        <image href="./textures/worldmap_satellite.jpg" x="0" y="0" width="1200" height="680" preserveAspectRatio="none" opacity="0.26" style="filter:sepia(0.92) contrast(0.95)"/>
+      `
+      }
 
       <!-- Subtle Antique Cartographic Grid -->
-      <g stroke="rgba(96, 68, 34, 0.14)" stroke-width="0.8" stroke-dasharray="4 6">
+      <g stroke="${isSat ? 'rgba(210, 232, 255, 0.10)' : 'rgba(96, 68, 34, 0.16)'}" stroke-width="0.8" stroke-dasharray="4 6" pointer-events="none">
         <line x1="0" y1="170" x2="1200" y2="170"/>
         <line x1="0" y1="340" x2="1200" y2="340"/>
         <line x1="0" y1="510" x2="1200" y2="510"/>
@@ -379,98 +405,48 @@ export class WorldMapView {
         <line x1="960" y1="0" x2="960" y2="680"/>
       </g>
 
-      <!-- Fertile Crescent & Desert Washes -->
-      <g pointer-events="none">
-        <ellipse cx="182" cy="466" rx="68" ry="44" fill="url(#wmFertile)"/>
-        <ellipse cx="412" cy="340" rx="58" ry="96" fill="url(#wmFertile)"/>
-        <ellipse cx="590" cy="148" rx="145" ry="54" transform="rotate(-8 590 148)" fill="url(#wmFertile)"/>
-        <ellipse cx="835" cy="310" rx="135" ry="72" transform="rotate(42 835 310)" fill="url(#wmFertile)"/>
-        <ellipse cx="645" cy="485" rx="220" ry="130" fill="url(#wmDesert)"/>
-        <ellipse cx="305" cy="525" rx="70" ry="62" fill="url(#wmDesert)"/>
-      </g>
-
       <!-- HISTORICAL ERA TERRITORY REALMS -->
       ${this.renderTerritoriesLayer(territoryEraKey, scale, lang)}
 
-      <!-- MEDITERRANEAN SEA -->
-      <path d="M 0 112 L 155 118 Q 255 128 338 118 Q 395 112 426 154 Q 418 205 404 252 Q 392 292 374 326 Q 358 372 340 416 Q 304 434 252 438 Q 204 426 152 436 Q 92 438 42 426 L 0 422 Z"
-            fill="url(#wmSea)" stroke="#233c48" stroke-width="2.2"/>
-      <path d="M 4 126 L 156 131 Q 255 140 338 131 Q 388 126 413 160 Q 406 208 392 252 Q 380 290 362 324 Q 346 368 329 406 Q 294 422 248 425 Q 200 415 150 424 Q 90 425 40 415 L 4 410"
-            fill="none" stroke="rgba(195, 228, 238, 0.24)" stroke-width="1.3" stroke-dasharray="6 4"/>
-      <path d="M 228 216 Q 256 202 288 208 L 306 198 L 296 218 Q 266 232 234 228 Z"
-            fill="#d8be89" stroke="#5e4626" stroke-width="1.4"/>
-
-      <!-- RED SEA (Gulf of Suez & Gulf of Aqaba framing Sinai) -->
-      <path d="M 232 504 L 246 498 L 288 575 L 304 606 L 315 588 L 348 512 L 358 516 L 330 618 L 348 680 L 284 680 L 278 625 Z"
-            fill="url(#wmSea)" stroke="#233c48" stroke-width="1.8"/>
-
-      <!-- PERSIAN GULF -->
-      <path d="M 988 502 Q 1032 496 1084 526 Q 1142 558 1200 582 L 1200 680 L 1036 680 Q 1018 608 994 548 Z"
-            fill="url(#wmSea)" stroke="#233c48" stroke-width="2.0"/>
-      <path d="M 1002 514 Q 1044 510 1094 540 Q 1146 570 1196 594"
-            fill="none" stroke="rgba(195, 228, 238, 0.24)" stroke-width="1.2" stroke-dasharray="5 4"/>
-
-      <!-- MAJOR BIBLICAL RIVERS & LAKES -->
-      <g fill="none" stroke="#3c7c96" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M 146 680 Q 156 595 162 520 Q 168 486 176 462 L 154 434" stroke-width="4.2"/>
-        <path d="M 176 462 L 194 432" stroke-width="3.0"/>
-        <path d="M 176 462 L 214 436" stroke-width="2.5"/>
-        <path d="M 434 274 Q 428 290 426 306 Q 424 345 422 392" stroke-width="2.2"/>
-        <path d="M 558 34 Q 566 92 575 134 Q 608 182 678 220 Q 752 268 818 332 Q 868 386 926 446 Q 964 482 1004 514" stroke-width="3.8"/>
-        <path d="M 684 36 Q 740 104 792 168 Q 814 234 868 322 Q 922 414 988 498" stroke-width="3.5"/>
-        <path d="M 638 112 L 638 168" stroke-width="1.6"/>
-        <path d="M 1058 360 Q 1042 405 1020 462 L 1004 510" stroke-width="2.0"/>
-      </g>
-      <ellipse cx="426" cy="306" rx="4.5" ry="7.5" fill="#326c84" stroke="#224a5c" stroke-width="1"/>
-      <path d="M 419 392 Q 428 394 427 415 Q 426 436 420 438 Q 414 435 415 412 Q 416 394 419 392 Z"
-            fill="#28586e" stroke="#1c3f50" stroke-width="1.1"/>
-
-      <!-- MOUNTAIN RANGES -->
-      <g fill="#a68450" fill-opacity="0.45" stroke="#6b4e27" stroke-width="1.1" stroke-linejoin="round" pointer-events="none">
-        ${this.drawMountainChain([[385, 86], [425, 78], [468, 84], [514, 72], [596, 68], [648, 76]])}
-        ${this.drawMountainChain([[422, 232], [434, 250], [442, 266]])}
-        ${this.drawMountainChain([[395, 362], [392, 386], [390, 412]], 0.55)}
-        ${this.drawMountainChain([[286, 566], [298, 578], [312, 568]], 0.78)}
-        ${this.drawMountainChain([[865, 118], [908, 162], [952, 212], [998, 266], [1048, 318], [1096, 376], [1138, 434]])}
-      </g>
-
-      <!-- ANTIQUE REGION LABELS -->
+      <!-- REGION TYPOGRAPHY -->
       <g font-family="Georgia, serif" font-style="italic" letter-spacing="3.5" pointer-events="none">
-        <text x="148" y="294" fill="rgba(218, 238, 245, 0.58)" font-size="16" text-anchor="middle">${lang === 'en' ? 'MEDITERRANEAN SEA' : 'MIDDELLANDSE ZEE'}</text>
-        <text x="304" y="534" fill="rgba(88, 60, 26, 0.56)" font-size="10" text-anchor="middle">SINAI</text>
-        <text x="720" y="218" fill="rgba(78, 53, 24, 0.45)" font-size="14" text-anchor="middle" transform="rotate(24 720 218)">${lang === 'en' ? 'MESOPOTAMIA' : 'MESOPOTAMIË'}</text>
-        <text x="640" y="504" fill="rgba(105, 74, 34, 0.44)" font-size="15" text-anchor="middle">${lang === 'en' ? 'ARABIAN DESERT' : 'ARABISCHE WOESTIJN'}</text>
-        <text x="1108" y="618" fill="rgba(218, 238, 245, 0.55)" font-size="12" text-anchor="middle">${lang === 'en' ? 'PERSIAN GULF' : 'PERZISCHE GOLF'}</text>
-        <text x="272" y="644" fill="rgba(218, 238, 245, 0.58)" font-size="10" text-anchor="middle" transform="rotate(58 272 644)">${lang === 'en' ? 'RED SEA' : 'RODE ZEE'}</text>
+        <text x="155" y="294" fill="rgba(218, 240, 255, 0.62)" font-size="16" text-anchor="middle">${lang === 'en' ? 'MEDITERRANEAN SEA' : 'MIDDELLANDSE ZEE'}</text>
+        <text x="342" y="542" fill="${isSat ? 'rgba(255, 242, 210, 0.72)' : 'rgba(88, 60, 26, 0.56)'}" font-size="10" text-anchor="middle">SINAI</text>
+        <text x="720" y="232" fill="${isSat ? 'rgba(255, 244, 214, 0.62)' : 'rgba(78, 53, 24, 0.48)'}" font-size="14" text-anchor="middle" transform="rotate(24 720 232)">${lang === 'en' ? 'MESOPOTAMIA' : 'MESOPOTAMIË'}</text>
+        <text x="640" y="510" fill="${isSat ? 'rgba(255, 238, 198, 0.55)' : 'rgba(105, 74, 34, 0.44)'}" font-size="15" text-anchor="middle">${lang === 'en' ? 'ARABIAN DESERT' : 'ARABISCHE WOESTIJN'}</text>
+        <text x="1088" y="616" fill="rgba(218, 240, 255, 0.62)" font-size="12" text-anchor="middle">${lang === 'en' ? 'PERSIAN GULF' : 'PERZISCHE GOLF'}</text>
+        <text x="316" y="628" fill="rgba(218, 240, 255, 0.62)" font-size="10" text-anchor="middle" transform="rotate(52 316 628)">${lang === 'en' ? 'RED SEA' : 'RODE ZEE'}</text>
       </g>
 
-      <!-- COMPASS ROSE -->
-      <g transform="translate(88, 224)" opacity="0.62" pointer-events="none">
-        <circle r="30" fill="none" stroke="#d8c395" stroke-width="1"/>
-        <circle r="24" fill="none" stroke="#d8c395" stroke-width="0.6" stroke-dasharray="2 3"/>
-        <polygon points="0,-29 5,-6 0,-10 -5,-6" fill="#f0d99e"/>
+      <!-- ORNATE COMPASS ROSE -->
+      <g transform="translate(86, 224)" opacity="0.72" pointer-events="none">
+        <circle r="30" fill="none" stroke="#e4cf9c" stroke-width="1"/>
+        <circle r="24" fill="none" stroke="#e4cf9c" stroke-width="0.6" stroke-dasharray="2 3"/>
+        <polygon points="0,-29 5,-6 0,-10 -5,-6" fill="#fff0bc"/>
         <polygon points="0,29 5,6 0,10 -5,6" fill="#c4a66a"/>
         <polygon points="29,0 6,5 10,0 6,-5" fill="#c4a66a"/>
         <polygon points="-29,0 -6,5 -10,0 -6,-5" fill="#c4a66a"/>
-        <text x="0" y="-33" fill="#f0d99e" font-size="10" font-weight="bold" text-anchor="middle">N</text>
+        <text x="0" y="-33" fill="#fff0bc" font-size="10" font-weight="bold" text-anchor="middle">N</text>
       </g>
 
-      <!-- PERMANENT ANCIENT LANDMARKS -->
+      <!-- GLOWING ANCIENT CITY LIGHTS & LABELS (Panel 11 Style!) -->
       <g pointer-events="none">
         ${MAP_LANDMARKS.map((lm) => {
           if (lm.tier === 'site' && this.targetVB[2] > 760 && !['sinai', 'kadesh', 'carmel', 'beersheba'].includes(lm.id)) {
             return '';
           }
-          const r = (lm.tier === 'major' ? 3.4 : 2.1) * scale;
-          const fs = (lm.tier === 'major' ? 11.2 : 9.0) * scale;
+          const r = (lm.tier === 'major' ? 3.2 : 2.0) * scale;
+          const fs = (lm.tier === 'major' ? 11.2 : 8.8) * scale;
           const nm = lang === 'en' ? lm.nameEn : lm.nameNl;
           const dy = lm.id === 'jericho' ? 11 * scale : -6 * scale;
           const dx = lm.id === 'jericho' ? 8 * scale : 0;
+          const glowR = (lm.tier === 'major' ? 15 : 8) * scale;
           return `
-            <circle cx="${lm.x}" cy="${lm.y}" r="${r}" fill="#3b2612" stroke="#f2deb0" stroke-width="${0.9 * scale}"/>
+            ${isSat && lm.tier !== 'site' ? `<circle cx="${lm.x}" cy="${lm.y}" r="${glowR}" fill="url(#wmCityLight)"/>` : ''}
+            <circle cx="${lm.x}" cy="${lm.y}" r="${r}" fill="${isSat ? '#ffe28a' : '#3b2612'}" stroke="${isSat ? '#261404' : '#f2deb0'}" stroke-width="${0.9 * scale}"/>
             <text x="${lm.x + dx}" y="${lm.y + dy}" font-size="${fs}" font-family="Georgia, serif"
-                  fill="#2d1c0c" font-weight="${lm.tier === 'major' ? 'bold' : 'normal'}"
-                  text-anchor="middle" stroke="rgba(242, 224, 182, 0.78)" stroke-width="${2.4 * scale}" paint-order="stroke">${nm}</text>
+                  fill="${isSat ? '#fff6dc' : '#2d1c0c'}" font-weight="${lm.tier === 'major' ? 'bold' : 'normal'}"
+                  text-anchor="middle" stroke="${isSat ? 'rgba(12, 16, 22, 0.88)' : 'rgba(242, 224, 182, 0.78)'}" stroke-width="${2.6 * scale}" paint-order="stroke">${nm}</text>
           `;
         }).join('')}
       </g>
@@ -537,6 +513,9 @@ export class WorldMapView {
             </button>
             <button id="wmAllToggle" class="${this.mode === 'all' ? 'primary' : ''}">
               ${lang === 'en' ? 'All 12 Campaigns' : 'Alle 12 Campagnes'}
+            </button>
+            <button id="wmStyleToggle" title="Satellite / Parchment">
+              ${this.mapStyle === 'satellite' ? (lang === 'en' ? '📜 Parchment' : '📜 Perkament') : (lang === 'en' ? '🌍 Satellite' : '🌍 Satelliet')}
             </button>
             ${
               this.cb.onSwitchToListView
@@ -620,7 +599,7 @@ export class WorldMapView {
             <circle cx="${pt.x}" cy="${pt.y}" r="${r}" fill="${isDone ? '#2f6e3a' : isSel ? '#c98a18' : '#2a1a0c'}" stroke="#ffd666" stroke-width="${2.3 * scale}" filter="url(#wmShadow)"/>
             <text x="${pt.x}" y="${pt.y + 4.5 * scale}" font-size="${12.5 * scale}" fill="${isSel ? '#1c1208' : '#ffd866'}" text-anchor="middle">${isDone ? '✓' : '★'}</text>
             <text x="${pt.x}" y="${pt.y - r - 4 * scale}" font-size="${(isSel ? 10.8 : 9.4) * scale}" font-weight="bold"
-                  fill="#1f1308" text-anchor="middle" stroke="rgba(248,233,196,0.92)" stroke-width="${2.8 * scale}" paint-order="stroke">${shortName}</text>
+                  fill="${this.mapStyle === 'satellite' ? '#fff7df' : '#1f1308'}" text-anchor="middle" stroke="${this.mapStyle === 'satellite' ? 'rgba(10,14,20,0.92)' : 'rgba(248,233,196,0.92)'}" stroke-width="${2.8 * scale}" paint-order="stroke">${shortName}</text>
             <title>${title} (${sp.mission.scripture})</title>
           </g>
         `;
@@ -630,18 +609,18 @@ export class WorldMapView {
 
   private renderAllCampaignsLayer(scale: number, lang: 'en' | 'nl'): string {
     const badgePos: Record<number, [number, number]> = {
-      1: [948, 466],
-      2: [262, 535],
-      3: [436, 376],
-      4: [370, 396],
-      5: [352, 512],
-      6: [378, 312],
-      7: [792, 168],
-      8: [718, 250],
-      9: [1038, 408],
-      10: [575, 134],
-      11: [478, 278],
-      12: [848, 368],
+      1: [914, 444],
+      2: [312, 542],
+      3: [448, 398],
+      4: [400, 416],
+      5: [404, 520],
+      6: [416, 344],
+      7: [788, 198],
+      8: [684, 260],
+      9: [1016, 396],
+      10: [550, 152],
+      11: [492, 316],
+      12: [824, 356],
     };
     return CAMPAIGNS.map((c) => {
       const r = CAMPAIGN_ROUTES[c.id];
@@ -683,13 +662,14 @@ export class WorldMapView {
 
         if (stop.isOrigin) {
           const r = 8.5 * scale;
+          const isSat = this.mapStyle === 'satellite';
           return `
             <g class="wm-pin wm-pin-origin ${isSelected ? 'selected' : ''}" data-wm-stop="${idx}" style="cursor:pointer">
               ${isSelected ? `<circle cx="${pt.x}" cy="${pt.y}" r="${r * 1.9}" fill="none" stroke="${route.accentColor}" stroke-width="${1.8 * scale}" stroke-dasharray="${3 * scale} ${2 * scale}"/>` : ''}
               <polygon points="${pt.x},${pt.y - r} ${pt.x + r},${pt.y} ${pt.x},${pt.y + r} ${pt.x - r},${pt.y}"
                        fill="${route.color}" stroke="#24160a" stroke-width="${1.6 * scale}" filter="url(#wmShadow)"/>
               <text x="${pt.x}" y="${pt.y + r + 11 * scale}" font-size="${9.4 * scale}" font-weight="bold"
-                    fill="#261709" text-anchor="middle" stroke="rgba(248,233,196,0.88)" stroke-width="${2.6 * scale}" paint-order="stroke">${label}</text>
+                    fill="${isSat ? '#fff7dc' : '#261709'}" text-anchor="middle" stroke="${isSat ? 'rgba(10,14,20,0.92)' : 'rgba(248,233,196,0.88)'}" stroke-width="${2.6 * scale}" paint-order="stroke">${label}</text>
             </g>
           `;
         }
@@ -699,6 +679,7 @@ export class WorldMapView {
         const strokeCol = isSelected ? '#fff7d6' : isFlagship ? '#ffd666' : route.color;
         const textCol = isSelected ? '#1d1208' : '#fff6de';
         const badgeTxt = isDone ? '✓' : m ? `${m.missionNumber}` : '•';
+        const isSat = this.mapStyle === 'satellite';
 
         return `
           <g class="wm-pin ${isSelected ? 'selected' : ''}" data-wm-stop="${idx}" style="cursor:pointer">
@@ -714,7 +695,7 @@ export class WorldMapView {
             ${
               isSelected || this.targetVB[2] < 650 || idx === 0 || idx === route.stops.length - 1
                 ? `<text x="${pt.x}" y="${pt.y - pinR - 4 * scale}" font-size="${(isSelected ? 10.6 : 9.0) * scale}" font-weight="${isSelected ? 'bold' : 'normal'}"
-                         fill="#1f1308" text-anchor="middle" stroke="rgba(248,233,196,0.9)" stroke-width="${2.6 * scale}" paint-order="stroke">${label}</text>`
+                         fill="${isSat ? '#fff7dc' : '#1f1308'}" text-anchor="middle" stroke="${isSat ? 'rgba(10,14,20,0.92)' : 'rgba(248,233,196,0.9)'}" stroke-width="${2.8 * scale}" paint-order="stroke">${label}</text>`
                 : ''
             }
           </g>
@@ -1066,6 +1047,11 @@ export class WorldMapView {
       this.setMode(this.mode === 'all' ? 'campaign' : 'all');
     });
 
+    document.getElementById('wmStyleToggle')?.addEventListener('click', () => {
+      this.mapStyle = this.mapStyle === 'satellite' ? 'parchment' : 'satellite';
+      this.render();
+    });
+
     document.getElementById('wmFocusAbraham')?.addEventListener('click', () => {
       this.cb.onSelectCampaign(1);
       this.setCampaign(1);
@@ -1099,6 +1085,13 @@ export class WorldMapView {
         if (changed) {
           svg.setAttribute('viewBox', this.curVB.map((v) => v.toFixed(1)).join(' '));
         }
+      }
+
+      // Gently drift translucent satellite clouds across the Ancient Near East
+      const cloudEl = document.getElementById('wmCloudLayer');
+      if (cloudEl) {
+        const drift = ((now * 0.004) % 240) - 120;
+        cloudEl.setAttribute('transform', `translate(${drift.toFixed(1)}, ${(Math.sin(now * 0.0002) * 8).toFixed(1)})`);
       }
 
       if (this.mode === 'campaign') {

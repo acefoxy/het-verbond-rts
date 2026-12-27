@@ -9,6 +9,30 @@ import { getPBRMaterials } from './TextureAtlas';
 // Cached organic sculpted Lathe geometries for smooth, natural human silhouettes!
 let _robeGeo: THREE.LatheGeometry | null = null;
 let _armorTorsoGeo: THREE.LatheGeometry | null = null;
+let _contactShadowMat: THREE.MeshBasicMaterial | null = null;
+
+function getContactShadowMat(): THREE.MeshBasicMaterial {
+  if (_contactShadowMat) return _contactShadowMat;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(12, 8, 4, 0.56)');
+  grad.addColorStop(0.6, 'rgba(12, 8, 4, 0.24)');
+  grad.addColorStop(1, 'rgba(12, 8, 4, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  _contactShadowMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  return _contactShadowMat;
+}
 
 function getRobeGeometry(): THREE.LatheGeometry {
   if (_robeGeo) return _robeGeo;
@@ -785,6 +809,15 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
 
     g.add(bodyGroup);
   }
+
+  // Soft grounded contact-AO shadow disc beneath every unit's feet (never looks floating!)
+  const contactAO = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.45 * scale, 1.45 * scale),
+    getContactShadowMat()
+  );
+  contactAO.rotation.x = -Math.PI / 2;
+  contactAO.position.y = 0.05;
+  g.add(contactAO);
 
   // Selection ring
   const selRing = new THREE.Mesh(
