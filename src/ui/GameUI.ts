@@ -1,0 +1,1032 @@
+import { AGES, MAP_TYPES, SKIRMISH_WINDOWS } from '../data/ages';
+import { CAMPAIGNS, CODEX_ENTRIES } from '../data/campaigns';
+import { COUNCIL_FIGURES, FACTION_LIST, FACTIONS } from '../data/factions';
+import { HEROES } from '../data/heroes';
+import { BUILDINGS, TECHS, UNITS } from '../data/unitsAndBuildings';
+import {
+  AgeNumber,
+  BuildingKind,
+  CameraPreset,
+  FactionId,
+  GameConfig,
+  HudLayoutMode,
+  MapTypeId,
+  MissionDefinition,
+  SkirmishWindowId,
+  WinConditionId,
+} from '../data/types';
+import { GameEngine, getTrouwZone } from '../engine/GameEngine';
+import { loadCampaignProgress, loadGameSnapshot, SavedGameSnapshot, saveGameSnapshot } from '../engine/SaveManager';
+import { FogOfWar } from '../render/FogOfWar';
+import { HomeCityScene } from '../render/HomeCityScene';
+import { getPortraitSvg, RES_ICONS } from './icons';
+
+export interface UIAppCallbacks {
+  onStartGame: (config: GameConfig, restoreSnap?: SavedGameSnapshot) => void;
+  onExitToMenu: () => void;
+  onCameraPreset: (preset: CameraPreset) => void;
+  onMinimapClick: (x: number, z: number) => void;
+  onSelectBuildKind: (kind: BuildingKind | null) => void;
+  onToggleMute: () => boolean;
+}
+
+export class GameUI {
+  private root: HTMLElement;
+  private cb: UIAppCallbacks;
+  private homeCity: HomeCityScene | null = null;
+
+  // Menu state
+  private menuTab: 'flagship' | 'campaigns' | 'skirmish' | 'codex' = 'flagship';
+  private selectedCampaignId = 1;
+  private homeFaction: FactionId = 'juda';
+  private homeAge: AgeNumber = 3;
+  private skWindow: SkirmishWindowId = 'A';
+  private skPlayerFaction: FactionId = 'juda';
+  private skEnemyFaction: FactionId = 'filistea';
+  private skMap: MapTypeId = 'negev';
+  private skDiff: 'vredig' | 'verhaal' | 'normaal' | 'moeilijk' = 'vredig';
+  private skTeamMode: '1v1' | '2v2' = '1v1';
+  private skAllyFaction: FactionId = 'egypte';
+  private skEnemy2Faction: FactionId = 'aram';
+  private pendingBriefingMission: MissionDefinition | null = null;
+
+  // In-game HUD state
+  public hudLayout: HudLayoutMode = 'default';
+  public placingKind: BuildingKind | null = null;
+  private showIdolatryModal = false;
+  private showAgeUpModal = false;
+  private lastHudHtml = '';
+
+  constructor(root: HTMLElement, cb: UIAppCallbacks) {
+    this.root = root;
+    this.cb = cb;
+  }
+
+  public showMainMenu(): void {
+    this.disposeHomeCity();
+    this.root.innerHTML = `
+      <div class="menu-screen">
+        <div class="menu-bg-3d" id="homeCityCanvas"></div>
+        <div class="menu-sidebar">
+          <div class="menu-title">
+            <h1>HET VERBOND</h1>
+            <p>3D RTS van Abraham tot Nehemia · AoE III/IV Stijl</p>
+          </div>
+          <div class="menu-nav">
+            <button id="tab_flagship" class="${this.menuTab === 'flagship' ? 'active' : ''}">3 Voorbeeldmissies</button>
+            <button id="tab_campaigns" class="${this.menuTab === 'campaigns' ? 'active' : ''}">9 Campagnes (68)</button>
+            <button id="tab_skirmish" class="${this.menuTab === 'skirmish' ? 'active' : ''}">Skirmish Lobby</button>
+            <button id="tab_codex" class="${this.menuTab === 'codex' ? 'active' : ''}">Facties & Codex</button>
+          </div>
+          <div class="field-group" style="border-top:1px solid rgba(138,112,56,0.35); padding-top:10px;">
+            <label style="color:var(--gold); font-weight:bold">Moeilijkheidsgraad (Campagne & Skirmish)</label>
+            <select id="globalDiff">
+              <option value="vredig" ${this.skDiff === 'vredig' ? 'selected' : ''}>Vredig — Heel Makkelijk (5 min geen aanvallen)</option>
+              <option value="verhaal" ${this.skDiff === 'verhaal' ? 'selected' : ''}>Verhaal — Makkelijk (2 min opbouwtijd)</option>
+              <option value="normaal" ${this.skDiff === 'normaal' ? 'selected' : ''}>Normaal (Standaard RTS)</option>
+              <option value="moeilijk" ${this.skDiff === 'moeilijk' ? 'selected' : ''}>Moeilijk (Agressieve AI)</option>
+            </select>
+            <small style="color:#cbb996; font-size:11px">
+              ${
+                this.skDiff === 'vredig'
+                  ? 'Ruime extra voorraad, +20 Trouw, 5 min wapenstilstand in Skirmish en zeer rustige golven in missies.'
+                  : this.skDiff === 'verhaal'
+                  ? 'Extra startvoorraad, 2 min opbouwtijd en mildere aanvallen.'
+                  : this.skDiff === 'moeilijk'
+                  ? 'Snelle, sterke vijandelijke aanvallen en AI-bonus.'
+                  : 'Standaard GDD-balans.'
+              }
+            </small>
+          </div>
+          <div style="font-size:12px; color:#cbb996; line-height:1.5; border-top:1px solid rgba(138,112,56,0.35); padding-top:10px;">
+            ${
+              loadGameSnapshot()
+                ? `<button id="btnLoadQuickSave" class="primary" style="width:100%; margin-bottom:10px">Laad Opgeslagen Spel (${loadGameSnapshot()!.savedAt})</button>`
+                : ''
+            }
+            <strong style="color:var(--gold)">Het Verbond & De Raad (3D Home City)</strong><br/>
+            Bekijk rechts hoe uw heiligdom en stad zichtbaar groeien over vijf tijdperken (ca. 2000–430 v.Chr.).<br/><br/>
+            <strong>Besturing in-game:</strong><br/>
+            • <b>Links klikken / slepen:</b> selecteren (dubbelklik = alle zelfde type)<br/>
+            • <b>Rechts klikken:</b> bewegen, verzamelen, bouwen, garrison of rally point<br/>
+            • <b>Ctrl+1..9 / 1..9:</b> legergroepen · <b>A + klik:</b> Attack-Move<br/>
+            • <b>WASD:</b> camera · <b>Q/E:</b> 90° draaien · <b>Scroll:</b> zoom
+          </div>
+        </div>
+        <div class="homecity-bar panel-box">
+          <span style="font-size:12px; color:var(--gold)">Home City:</span>
+          <select id="hcFaction">
+            ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.homeFaction ? 'selected' : ''}>${f.shortName}</option>`).join('')}
+          </select>
+          <select id="hcAge">
+            ${([1, 2, 3, 4, 5] as AgeNumber[]).map((a) => `<option value="${a}" ${a === this.homeAge ? 'selected' : ''}>Tijdperk ${AGES[a].roman}</option>`).join('')}
+          </select>
+        </div>
+        <div class="menu-content">
+          <div class="menu-card panel-box" id="menuTabBody"></div>
+        </div>
+      </div>
+    `;
+
+    const bgEl = document.getElementById('homeCityCanvas');
+    if (bgEl) {
+      this.homeCity = new HomeCityScene(bgEl);
+      this.homeCity.setFactionAndAge(this.homeFaction, this.homeAge);
+    }
+
+    (['flagship', 'campaigns', 'skirmish', 'codex'] as const).forEach((t) => {
+      document.getElementById(`tab_${t}`)?.addEventListener('click', () => {
+        this.menuTab = t;
+        this.showMainMenu();
+      });
+    });
+
+    document.getElementById('globalDiff')?.addEventListener('change', (e) => {
+      this.skDiff = (e.target as HTMLSelectElement).value as any;
+      this.showMainMenu();
+    });
+
+    document.getElementById('btnLoadQuickSave')?.addEventListener('click', () => {
+      const snap = loadGameSnapshot();
+      if (snap) {
+        this.disposeHomeCity();
+        this.cb.onStartGame(snap.config, snap);
+      }
+    });
+
+    document.getElementById('hcFaction')?.addEventListener('change', (e) => {
+      this.homeFaction = (e.target as HTMLSelectElement).value as FactionId;
+      this.homeCity?.setFactionAndAge(this.homeFaction, this.homeAge);
+    });
+    document.getElementById('hcAge')?.addEventListener('change', (e) => {
+      this.homeAge = Number((e.target as HTMLSelectElement).value) as AgeNumber;
+      this.homeCity?.setFactionAndAge(this.homeFaction, this.homeAge);
+    });
+
+    this.renderMenuTabBody();
+  }
+
+  private renderMenuTabBody(): void {
+    const body = document.getElementById('menuTabBody');
+    if (!body) return;
+
+    if (this.menuTab === 'flagship') {
+      const flagships: MissionDefinition[] = [];
+      for (const c of CAMPAIGNS) {
+        for (const m of c.missions) if (m.isFlagship) flagships.push(m);
+      }
+      body.innerHTML = `
+        <h2 style="margin:0 0 4px; color:var(--gold)">Drie Uitgewerkte Voorbeeldmissies (Hoofdstuk 07)</h2>
+        <p style="margin:0; font-size:12px; color:#cbb996">Deze drie missies bewijzen het hele ontwerp: voorraad & hofdruk, water & belegering, en herbouw onder vuur.</p>
+        <div class="flagship-grid">
+          ${flagships
+            .map(
+              (m) => `
+            <div class="flagship-item">
+              <span class="badge">${m.scripture} · ${m.template}</span>
+              <h3>${m.title}</h3>
+              <p>${m.briefing}</p>
+              <button class="primary" data-launch-mission="${m.id}">Speel Missie</button>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      `;
+    } else if (this.menuTab === 'campaigns') {
+      const cur = CAMPAIGNS.find((c) => c.id === this.selectedCampaignId) || CAMPAIGNS[0];
+      const prog = loadCampaignProgress();
+      body.innerHTML = `
+        <div class="campaign-grid">
+          <div class="campaign-list">
+            ${CAMPAIGNS.map(
+              (c) => `
+              <button class="${c.id === cur.id ? 'primary' : ''}" data-select-camp="${c.id}" style="text-align:left">
+                ${c.title}<br/><small style="opacity:0.75; font-size:10px">${c.missions.length} missies · Age ${AGES[c.age].roman}</small>
+              </button>
+            `
+            ).join('')}
+          </div>
+          <div>
+            <h2 style="margin:0 0 4px; color:var(--gold)">${cur.title} — ${cur.era}</h2>
+            <p style="margin:0 0 10px; font-size:12px; color:#dfd0b0">${cur.arc} <b>Les:</b> ${cur.lesson}.</p>
+            <div class="mission-list">
+              ${cur.missions
+                .map(
+                  (m) => `
+                <div class="mission-item ${m.isFlagship ? 'flagship' : ''}">
+                  <div>
+                    <span class="badge">M${m.missionNumber} · ${m.template}</span>
+                    ${m.isFlagship ? '<span class="badge">VOORBEELD</span>' : ''}
+                    ${prog.completed[m.id] ? `<span class="badge" style="color:var(--good); border-color:var(--good)">✓ ${prog.completed[m.id]}</span>` : ''}
+                  </div>
+                  <strong style="color:var(--gold); font-size:13px">${m.title}</strong>
+                  <small style="color:#cbb996">${m.scripture}</small>
+                  <p style="margin:0; font-size:11px; color:#dfd0b0">${m.uniqueBeat}</p>
+                  <button class="primary" style="margin-top:auto" data-launch-mission="${m.id}">Briefing & Start</button>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+      `;
+      body.querySelectorAll('[data-select-camp]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.selectedCampaignId = Number((btn as HTMLElement).dataset.selectCamp);
+          this.renderMenuTabBody();
+        });
+      });
+    } else if (this.menuTab === 'skirmish') {
+      body.innerHTML = `
+        <h2 style="margin:0 0 8px; color:var(--gold)">Skirmish Lobby — Tijdperkvensters (Hoofdstuk 08)</h2>
+        <div class="skirmish-grid">
+          <div class="field-group">
+            <label>Tijdperkvenster</label>
+            <select id="skWindow">
+              ${Object.values(SKIRMISH_WINDOWS).map((w) => `<option value="${w.id}" ${w.id === this.skWindow ? 'selected' : ''}>${w.name}</option>`).join('')}
+            </select>
+            <small style="color:#cbb996">${SKIRMISH_WINDOWS[this.skWindow].description}</small>
+          </div>
+          <div class="field-group">
+            <label>Kaarttype (≥2 terreinen, ≥3 waterpunten)</label>
+            <select id="skMap">
+              ${Object.values(MAP_TYPES).map((m) => `<option value="${m.id}" ${m.id === this.skMap ? 'selected' : ''}>${m.name} — ${m.terrainDesc}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Uw Beschaving</label>
+            <select id="skPlayer">
+              ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skPlayerFaction ? 'selected' : ''}>${f.name} (Piek: ${f.peakWindow})</option>`).join('')}
+            </select>
+            <small style="color:#cbb996">${FACTIONS[this.skPlayerFaction].focus} · Uniek: ${UNITS[FACTIONS[this.skPlayerFaction].uniqueUnitId]?.name}</small>
+          </div>
+          <div class="field-group">
+            <label>Tegenstander (AI)</label>
+            <select id="skEnemy">
+              ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skEnemyFaction ? 'selected' : ''}>${f.name} (Piek: ${f.peakWindow})</option>`).join('')}
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Moeilijkheid</label>
+            <select id="skDiff">
+              <option value="vredig" ${this.skDiff === 'vredig' ? 'selected' : ''}>Vredig — Heel Makkelijk (5 min geen aanvallen)</option>
+              <option value="verhaal" ${this.skDiff === 'verhaal' ? 'selected' : ''}>Verhaal — Makkelijk (2 min opbouwtijd)</option>
+              <option value="normaal" ${this.skDiff === 'normaal' ? 'selected' : ''}>Normaal</option>
+              <option value="moeilijk" ${this.skDiff === 'moeilijk' ? 'selected' : ''}>Moeilijk (Sterkere AI)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Teammodus</label>
+            <select id="skTeamMode">
+              <option value="1v1" ${this.skTeamMode === '1v1' ? 'selected' : ''}>1 vs 1 (Klassiek)</option>
+              <option value="2v2" ${this.skTeamMode === '2v2' ? 'selected' : ''}>2 vs 2 (Met AI-bondgenoot!)</option>
+            </select>
+          </div>
+          ${
+            this.skTeamMode === '2v2'
+              ? `<div class="field-group">
+                  <label>Bondgenoot (Team 1)</label>
+                  <select id="skAlly">${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skAllyFaction ? 'selected' : ''}>${f.name}</option>`).join('')}</select>
+                </div>
+                <div class="field-group">
+                  <label>2e Tegenstander (Team 2)</label>
+                  <select id="skEnemy2">${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skEnemy2Faction ? 'selected' : ''}>${f.name}</option>`).join('')}</select>
+                </div>`
+              : ''
+          }
+          <div class="field-group" style="justify-content:flex-end">
+            <button id="btnStartSkirmish" class="primary" style="padding:11px">Start Skirmish</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('skWindow')?.addEventListener('change', (e) => {
+        this.skWindow = (e.target as HTMLSelectElement).value as SkirmishWindowId;
+        this.renderMenuTabBody();
+      });
+      document.getElementById('skMap')?.addEventListener('change', (e) => {
+        this.skMap = (e.target as HTMLSelectElement).value as MapTypeId;
+      });
+      document.getElementById('skPlayer')?.addEventListener('change', (e) => {
+        this.skPlayerFaction = (e.target as HTMLSelectElement).value as FactionId;
+        this.homeFaction = this.skPlayerFaction;
+        this.homeCity?.setFactionAndAge(this.homeFaction, this.homeAge);
+        this.renderMenuTabBody();
+      });
+      document.getElementById('skEnemy')?.addEventListener('change', (e) => {
+        this.skEnemyFaction = (e.target as HTMLSelectElement).value as FactionId;
+      });
+      document.getElementById('skDiff')?.addEventListener('change', (e) => {
+        this.skDiff = (e.target as HTMLSelectElement).value as any;
+      });
+      document.getElementById('skTeamMode')?.addEventListener('change', (e) => {
+        this.skTeamMode = (e.target as HTMLSelectElement).value as '1v1' | '2v2';
+        this.renderMenuTabBody();
+      });
+      document.getElementById('skAlly')?.addEventListener('change', (e) => {
+        this.skAllyFaction = (e.target as HTMLSelectElement).value as FactionId;
+      });
+      document.getElementById('skEnemy2')?.addEventListener('change', (e) => {
+        this.skEnemy2Faction = (e.target as HTMLSelectElement).value as FactionId;
+      });
+      document.getElementById('btnStartSkirmish')?.addEventListener('click', () => {
+        this.disposeHomeCity();
+        this.cb.onStartGame({
+          mode: 'skirmish',
+          skirmishWindow: this.skWindow,
+          playerFaction: this.skPlayerFaction,
+          enemyFaction: this.skEnemyFaction,
+          mapType: this.skMap,
+          winConditions: ['conquest', 'wonder', 'covenant', 'relic'] as WinConditionId[],
+          difficulty: this.skDiff,
+          teamMode: this.skTeamMode,
+          allyFaction: this.skAllyFaction,
+          enemy2Faction: this.skEnemy2Faction,
+        });
+      });
+    } else {
+      body.innerHTML = `
+        <h2 style="margin:0 0 8px; color:var(--gold)">Negen Beschavingen & Archeologische Codex</h2>
+        <table class="codex-table">
+          <thead><tr><th>Factie</th><th>Piek</th><th>Meter</th><th>Unieke Eenheid</th><th>Wonder</th></tr></thead>
+          <tbody>
+            ${FACTION_LIST.map(
+              (f) => `<tr><td><b>${f.name}</b></td><td>${f.peakWindow}</td><td>${f.meterName}</td><td>${UNITS[f.uniqueUnitId]?.name}</td><td>${f.wonderName}</td></tr>`
+            ).join('')}
+          </tbody>
+        </table>
+        <div style="margin-top:12px; display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:8px;">
+          ${CODEX_ENTRIES.map(
+            (e) => `<div class="choice-card"><span class="badge">${e.era} · ${e.category}</span><h3>${e.title}</h3><p>${e.text}</p></div>`
+          ).join('')}
+        </div>
+      `;
+    }
+
+    body.querySelectorAll('[data-launch-mission]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mid = (btn as HTMLElement).dataset.launchMission;
+        for (const c of CAMPAIGNS) {
+          const m = c.missions.find((x) => x.id === mid);
+          if (m) {
+            this.pendingBriefingMission = m;
+            this.showBriefingModal();
+            return;
+          }
+        }
+      });
+    });
+  }
+
+  private showBriefingModal(): void {
+    const m = this.pendingBriefingMission;
+    if (!m) return;
+    const old = document.getElementById('briefingOverlay');
+    if (old) old.remove();
+    const div = document.createElement('div');
+    div.id = 'briefingOverlay';
+    div.className = 'modal-backdrop';
+    div.innerHTML = `
+      <div class="modal-box panel-box">
+        <span class="badge">${m.scripture} · Tijdperk ${AGES[m.age].roman} · ${m.template.toUpperCase()}</span>
+        <h2>${m.title}</h2>
+        <p style="font-size:14px; line-height:1.55; color:#f4e8ce">${m.briefing}</p>
+        <p style="font-size:12px; color:#cbb996"><b>Unieke beat:</b> ${m.uniqueBeat}<br/><b>Helden:</b> ${m.heroes.map((h) => HEROES[h]?.name || h).join(', ')} · <b>Niveau:</b> ${this.skDiff.toUpperCase()}</p>
+        <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px">
+          <button id="btnCancelBrief">Annuleren</button>
+          <button class="primary" id="btnConfirmLaunch">Start Missie</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(div);
+    document.getElementById('btnCancelBrief')?.addEventListener('click', () => {
+      this.pendingBriefingMission = null;
+      div.remove();
+    });
+    document.getElementById('btnConfirmLaunch')?.addEventListener('click', () => {
+      div.remove();
+      this.pendingBriefingMission = null;
+      this.disposeHomeCity();
+      this.cb.onStartGame({
+        mode: 'campaign',
+        mission: m,
+        playerFaction: m.faction,
+        enemyFaction: m.enemyFaction,
+        mapType: m.mapType,
+        winConditions: ['conquest'],
+        difficulty: this.skDiff,
+      });
+    });
+  }
+
+  public mountGameShell(): HTMLElement {
+    this.disposeHomeCity();
+    this.lastHudHtml = '';
+    this.showIdolatryModal = false;
+    this.showAgeUpModal = false;
+    this.root.innerHTML = `
+      <div class="game-shell layout-${this.hudLayout}" id="gameShell">
+        <div class="world-viewport" id="worldViewport"></div>
+        <div class="marquee-box" id="marqueeBox"></div>
+        <div class="floating-layer" id="floatingLayer"></div>
+        <div id="hudDynamic"></div>
+        <div id="modalRoot"></div>
+      </div>
+    `;
+    return document.getElementById('worldViewport')!;
+  }
+
+  public updateHud(
+    engine: GameEngine,
+    fog?: FogOfWar,
+    projectFn?: (x: number, z: number) => { x: number; y: number }
+  ): void {
+    const hudRoot = document.getElementById('hudDynamic');
+    if (!hudRoot) return;
+    const p = engine.players[0];
+    const f = FACTIONS[p.faction];
+    const ageInfo = AGES[p.age];
+    const zone = getTrouwZone(p.trouw);
+    const activeCouncil = p.activeCouncilId ? COUNCIL_FIGURES[p.activeCouncilId] : null;
+
+    const selUnits = engine.units.filter((u) => u.selected && u.hp > 0);
+    const selBldg = engine.buildings.find((b) => b.selected && b.hp > 0) || null;
+    const primaryUnit = selUnits[0] || null;
+    const selectedWorkerIds = selUnits.filter((u) => !u.isHero && u.defId === 'worker').map((u) => u.id);
+    const idleWorkerCount = engine.units.filter((u) => u.owner === 0 && u.hp > 0 && !u.isHero && u.defId === 'worker' && u.state === 'idle').length;
+
+    // Build selection info
+    let selHtml = `<div class="sel-stats" style="color:#cbb996">Selecteer een eenheid of gebouw.<br/>Gebruik de knoppen rechts om gebouwen te plaatsen of troepen te trainen.</div>`;
+    if (primaryUnit) {
+      const hDef = primaryUnit.isHero && primaryUnit.heroId ? HEROES[primaryUnit.heroId] : null;
+      const uDef = hDef ? null : UNITS[primaryUnit.defId];
+      const name = hDef ? hDef.name : uDef ? uDef.name : 'Eenheid';
+      const waterTxt = primaryUnit.hasWater ? 'Voldoende' : primaryUnit.thirstTimer > 45 ? 'DORST!' : 'Buiten put';
+      selHtml = `
+        <div class="sel-body">
+          <div class="portrait-box">${getPortraitSvg(hDef ? 'hero' : 'unit', selUnits.length > 1 ? `${selUnits.length}x` : name)}</div>
+          <div class="sel-stats">
+            <b>${name}</b> ${selUnits.length > 1 ? `(+${selUnits.length - 1})` : ''}<br/>
+            HP ${Math.round(primaryUnit.hp)}/${primaryUnit.maxHp} · Moreel ${Math.round(primaryUnit.morale)}%<br/>
+            Water: <span style="color:${primaryUnit.hasWater ? 'var(--water)' : '#f2a65a'}">${waterTxt}</span>
+            ${primaryUnit.packedBuildingKind ? `<div class="hero-abilities"><button class="primary" id="btnUnpack">Uitpakken (${BUILDINGS[primaryUnit.packedBuildingKind].name})</button></div>` : ''}
+            ${
+              selectedWorkerIds.length > 0
+                ? `<div class="hero-abilities">
+                    <button id="btnGatherFood">Voedsel</button>
+                    <button id="btnGatherWood">Hout</button>
+                    <button id="btnGatherMetal">Metaal</button>
+                    <button id="btnGatherGold">Goud</button>
+                  </div>`
+                : ''
+            }
+            ${
+              hDef
+                ? `<div class="hero-abilities">
+                    <button id="btnHeroSmall" ${primaryUnit.smallCooldown > 0 ? 'disabled' : ''}>${hDef.smallAbility.name} (${hDef.smallAbility.trouwCost} ${f.meterName})${primaryUnit.smallCooldown > 0 ? ` ${Math.ceil(primaryUnit.smallCooldown)}s` : ''}</button>
+                    <button class="primary" id="btnHeroLarge" ${primaryUnit.largeCooldown > 0 ? 'disabled' : ''}>${hDef.largeAbility.name} (${hDef.largeAbility.trouwCost})${primaryUnit.largeCooldown > 0 ? ` ${Math.ceil(primaryUnit.largeCooldown)}s` : ''}</button>
+                  </div>`
+                : ''
+            }
+          </div>
+        </div>
+      `;
+    } else if (selBldg) {
+      const bDef = BUILDINGS[selBldg.kind];
+      const canPack = bDef.packable && p.age <= (p.faction === 'midian' ? 3 : bDef.packableUntilAge || 1) && selBldg.completed;
+      selHtml = `
+        <div class="sel-body">
+          <div class="portrait-box">${getPortraitSvg('building', bDef.iconLabel)}</div>
+          <div class="sel-stats">
+            <b>${bDef.name}</b> ${selBldg.completed ? '' : `(${Math.round(selBldg.progress)}%)`}<br/>
+            HP ${Math.round(selBldg.hp)}/${selBldg.maxHp} · Tijdperk ${AGES[selBldg.ageVisual].roman}<br/>
+            ${selBldg.trainQueue.length > 0 ? `Training: ${UNITS[selBldg.trainQueue[0].unitId]?.name} (${Math.ceil(selBldg.trainQueue[0].remaining)}s)` : bDef.description.slice(0, 62)}
+            ${selBldg.garrisonIds && selBldg.garrisonIds.length > 0 ? `<div class="hero-abilities"><button class="primary" id="btnUngarrison">Uitkwartieren (${selBldg.garrisonIds.length}/6)</button></div>` : ''}
+            ${canPack ? `<div class="hero-abilities"><button id="btnPackBldg">Inpakken (Nomade)</button></div>` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    // Build / Train / Tech commands
+    let cmdButtons = '';
+    if (selBldg && selBldg.owner === 0 && selBldg.completed) {
+      const bDef = BUILDINGS[selBldg.kind];
+      const trainList = [...(bDef.trains || [])];
+      if (selBldg.kind === 'barracks' && !trainList.includes(f.uniqueUnitId) && UNITS[f.uniqueUnitId]?.role === 'infantry') {
+        trainList.push(f.uniqueUnitId);
+      }
+      if (selBldg.kind === 'stable' && !trainList.includes(f.uniqueUnitId) && (UNITS[f.uniqueUnitId]?.role === 'chariot' || UNITS[f.uniqueUnitId]?.role === 'cavalry' || UNITS[f.uniqueUnitId]?.role === 'camel')) {
+        trainList.push(f.uniqueUnitId);
+      }
+      if (selBldg.kind === 'barracks' && f.uniqueUnitId === 'medjay_archer') {
+        trainList.push('medjay_archer');
+      }
+      for (const uid of trainList) {
+        const u = UNITS[uid];
+        if (!u) continue;
+        const locked = p.age < u.minAge || (u.needsIron && !p.hasIron);
+        cmdButtons += `<button class="cmd-btn ${locked ? 'locked' : ''}" data-train="${uid}" title="${u.description}">
+          <span>${u.name.split(' ')[0]}</span>
+          <span class="cmd-cost">${locked ? (u.needsIron && !p.hasIron ? 'IJzer' : `Age ${AGES[u.minAge].roman}`) : formatCostShort(u.cost)}</span>
+        </button>`;
+      }
+      // Techs for this building
+      for (const t of TECHS) {
+        if (t.building !== selBldg.kind) continue;
+        if (t.faction && t.faction !== p.faction) continue;
+        if (p.researchedTechs.includes(t.id)) continue;
+        const locked = p.age < t.minAge;
+        cmdButtons += `<button class="cmd-btn ${locked ? 'locked' : ''}" data-tech="${t.id}" title="${t.description}">
+          <span>★ ${t.name.split(' ')[0]}</span>
+          <span class="cmd-cost">${locked ? `Age ${AGES[t.minAge].roman}` : formatCostShort(t.cost)}</span>
+        </button>`;
+      }
+    } else {
+      // Building placement palette (AoE IV stack showing locked future ages greyed out)
+      const buildOrder: BuildingKind[] = [
+        'house', 'well', 'granary', 'farm', 'lumber_camp', 'mining_camp',
+        'altar', 'tabernacle', 'temple', 'barracks', 'smithy', 'stable',
+        'siege_workshop', 'market', 'wall', 'gate', 'tower', 'fort', 'wonder',
+      ];
+      for (const bk of buildOrder) {
+        const bDef = BUILDINGS[bk];
+        const reqAge = bk === 'wonder' ? p.maxAge : bDef.minAge;
+        const locked = p.age < reqAge && !(p.faction === 'filistea' && bk === 'wall');
+        cmdButtons += `<button class="cmd-btn ${locked ? 'locked' : ''} ${this.placingKind === bk ? 'active' : ''}" data-build="${bk}" title="${bDef.name}: ${bDef.description}">
+          <span>${bDef.iconLabel}</span>
+          <span class="cmd-cost">${locked ? `Age ${AGES[reqAge].roman}` : formatCostShort(bDef.cost)}</span>
+        </button>`;
+      }
+    }
+
+    const trouwPct = Math.round(((p.trouw + 100) / 200) * 100);
+    const barGrad =
+      zone === 'schuld'
+        ? 'linear-gradient(90deg, #8c2624, #d9534f)'
+        : zone === 'verbond'
+        ? 'linear-gradient(90deg, #3f7196, #8ec0e0)'
+        : 'linear-gradient(90deg, #7a6642, #c9a75c)';
+
+    const canAgeUp = p.age < p.maxAge && p.ageUpTarget === null;
+    const nextAge = canAgeUp ? ((p.age + 1) as AgeNumber) : null;
+
+    const snapKey = [
+      p.age, Math.floor(p.resources.food), Math.floor(p.resources.wood), Math.floor(p.resources.metal), Math.floor(p.resources.gold),
+      p.pop, p.popCap, Math.round(p.trouw), p.ageUpTarget, Math.round(p.ageUpProgress * 20),
+      primaryUnit?.id, Math.round(primaryUnit?.hp || 0), Math.ceil(primaryUnit?.smallCooldown || 0), Math.ceil(primaryUnit?.largeCooldown || 0),
+      selBldg?.id, Math.round(selBldg?.progress || 0), selBldg?.trainQueue.length, idleWorkerCount, selectedWorkerIds.length,
+      this.placingKind, engine.notifications[0]?.id, engine.objectives.map((o) => (o.progressText || '') + o.completed).join('|'),
+      engine.paused, engine.isNight,
+    ].join(';');
+
+    if (snapKey !== this.lastHudHtml) {
+      this.lastHudHtml = snapKey;
+
+      const panelSelection = `<div class="hud-panel"><h2>SELECTIE</h2>${selHtml}</div>`;
+      const panelCommands = `<div class="hud-panel"><h2>${selBldg ? `${BUILDINGS[selBldg.kind].name.toUpperCase()} — TRAINEN / TECH` : 'BOUWEN (KLIK & PLAATS OP KAART)'}</h2><div class="cmd-grid">${cmdButtons}</div></div>`;
+      const panelMinimap = `<div class="minimap-wrap"><canvas class="minimap-canvas" id="minimapCanvas" width="200" height="132"></canvas></div>`;
+
+      const bottomOrder =
+        this.hudLayout === 'classic'
+          ? panelMinimap + panelSelection + panelCommands
+          : panelSelection + panelCommands + panelMinimap;
+
+      hudRoot.innerHTML = `
+        <div class="hud-topbar">
+          <div class="hud-chip panel-box">
+            <strong>TIJDPERK ${ageInfo.roman} · ${engine.config.difficulty.toUpperCase()} ${engine.isNight ? '· NACHT' : ''}</strong>
+            <span>${ageInfo.name}</span>
+            ${
+              p.ageUpTarget
+                ? `<div style="font-size:11px; color:var(--gold); margin-top:3px">Overgang naar ${AGES[p.ageUpTarget].roman}: ${Math.round(p.ageUpProgress * 100)}%</div>`
+                : nextAge
+                ? `<div style="margin-top:4px"><button class="primary" id="btnOpenAgeUp" style="font-size:11px; padding:3px 7px">Naar Tijdperk ${AGES[nextAge].roman} (${formatCostShort(AGES[nextAge].upgradeCost)})</button></div>`
+                : ''
+            }
+          </div>
+          <div class="hud-controls">
+            <button id="btnCamClassic">Classic</button>
+            <button id="btnCamPano">Panoramic</button>
+            <button id="btnCycleForm">Formatie: ${engine.activeFormation}</button>
+            <button id="btnCycleLayout">HUD: ${this.hudLayout}</button>
+            <button id="btnQuickSave">Opslaan</button>
+            <button id="btnPause">${engine.paused ? 'Hervat' : 'Pauze'}</button>
+            <button id="btnMute">Geluid</button>
+            <button id="btnMenu">Menu</button>
+          </div>
+          <div class="hud-chip panel-box" style="text-align:right">
+            <strong>RAAD: ${activeCouncil ? activeCouncil.name.toUpperCase() : 'GEEN'}</strong>
+            <span>${activeCouncil ? activeCouncil.title : f.shortName}</span>
+          </div>
+        </div>
+
+        <div class="hud-objectives panel-box">
+          <h3>DOELEN ${engine.config.mission ? `· ${engine.config.mission.scripture}` : '· SKIRMISH'}</h3>
+          ${engine.objectives
+            .map(
+              (o) => `<div class="obj-line ${o.completed ? 'done' : ''}"><span>${o.text}</span><b>${o.progressText || ''}</b></div>`
+            )
+            .join('')}
+        </div>
+
+        <div class="hud-notifications">
+          ${engine.notifications
+            .slice(0, 3)
+            .map((n) => `<div class="notif-item ${n.tone}">${n.text}</div>`)
+            .join('')}
+        </div>
+
+        <div class="hud-resources panel-box">
+          <div class="res-row">${RES_ICONS.food}<span>Voedsel</span><b>${Math.floor(p.resources.food)}</b></div>
+          <div class="res-row">${RES_ICONS.wood}<span>Hout</span><b>${Math.floor(p.resources.wood)}</b></div>
+          <div class="res-row">${RES_ICONS.metal}<span>Metaal</span><b>${Math.floor(p.resources.metal)}</b></div>
+          <div class="res-row">${RES_ICONS.gold}<span>Goud</span><b>${Math.floor(p.resources.gold)}</b></div>
+          <div class="res-row">${RES_ICONS.pop}<span>Bevolking</span><b>${p.pop}/${p.popCap}</b></div>
+          ${
+            idleWorkerCount > 0
+              ? `<button class="idolatry-btn primary" id="btnAutoWork" style="margin-top:6px">Auto-Werk (${idleWorkerCount} vrij)</button>`
+              : ''
+          }
+          <div class="trouw-meter">
+            <div class="trouw-head"><span>${f.meterName}</span><span>${Math.round(p.trouw)} (+${p.trouwRatePerMin}/m)</span></div>
+            <div class="trouw-bar"><div class="trouw-fill" style="width:${trouwPct}%; background:${barGrad}"></div></div>
+            <div class="trouw-zone">
+              <span style="color:${zone === 'schuld' ? '#ff9490' : zone === 'verbond' ? '#9ed4f5' : '#e0cfa8'}">Zone: ${zone === 'schuld' ? 'Schuld' : zone === 'verbond' ? 'Verbond' : 'Gewoon'}</span>
+              <span>${p.hasIron ? 'IJzer' : 'Brons'}</span>
+            </div>
+            <button class="idolatry-btn danger" id="btnOpenIdolatry">Afgoderij / Verbond</button>
+          </div>
+        </div>
+
+        <div class="hud-decrees panel-box">
+          <h2>DECREETEN (${activeCouncil ? activeCouncil.name : 'RAAD'})</h2>
+          ${
+            activeCouncil
+              ? activeCouncil.decrees
+                  .map((d) => {
+                    const used = p.decreeUseCounts[d.id] || 0;
+                    const disabled = d.isLarge && used >= 1;
+                    const cost = Math.round(d.trouwCost * (d.isLarge ? 1 : 1 + used * 0.35));
+                    return `<div class="decree-card ${d.isLarge ? 'large' : ''} ${disabled ? 'used' : ''}" data-decree="${d.id}">
+                      <b>${d.name}</b> ${d.isLarge ? '(Groot)' : ''}
+                      <small>${d.description} · ${cost} ${f.meterName}</small>
+                    </div>`;
+                  })
+                  .join('')
+              : ''
+          }
+        </div>
+
+        <div class="hud-bottom panel-box">${bottomOrder}</div>
+      `;
+
+      this.bindHudEvents(engine, primaryUnit?.id || null, selBldg?.id || null, selectedWorkerIds);
+    }
+
+    this.drawMinimap(engine, fog);
+    if (projectFn) this.renderFloatingTexts(engine, projectFn);
+    this.renderModals(engine);
+  }
+
+  private renderFloatingTexts(engine: GameEngine, projectFn: (x: number, z: number) => { x: number; y: number }): void {
+    const layer = document.getElementById('floatingLayer');
+    if (!layer) return;
+    if (engine.floatingTexts.length === 0) {
+      if (layer.childElementCount > 0) layer.innerHTML = '';
+      return;
+    }
+    layer.innerHTML = engine.floatingTexts
+      .map((ft) => {
+        const sc = projectFn(ft.x, ft.z);
+        const rise = (ft.age / ft.maxAge) * 34;
+        const opacity = Math.max(0, 1 - ft.age / ft.maxAge);
+        return `<div class="float-pop" style="left:${sc.x}px; top:${sc.y - rise}px; color:${ft.color}; opacity:${opacity.toFixed(2)}">${ft.text}</div>`;
+      })
+      .join('');
+  }
+
+  private bindHudEvents(engine: GameEngine, primaryUnitId: string | null, selBldgId: string | null, selectedWorkerIds: string[]): void {
+    document.getElementById('btnCamClassic')?.addEventListener('click', () => this.cb.onCameraPreset('classic'));
+    document.getElementById('btnCamPano')?.addEventListener('click', () => this.cb.onCameraPreset('panoramic'));
+    document.getElementById('btnCycleForm')?.addEventListener('click', () => {
+      const order: ('line' | 'wedge' | 'box')[] = ['line', 'wedge', 'box'];
+      engine.activeFormation = order[(order.indexOf(engine.activeFormation) + 1) % order.length];
+      engine.notify(`Formatie gewijzigd naar: ${engine.activeFormation.toUpperCase()}`, 'info');
+      this.lastHudHtml = '';
+    });
+    document.getElementById('btnQuickSave')?.addEventListener('click', () => {
+      if (saveGameSnapshot(engine)) engine.notify('Spel opgeslagen!', 'good');
+      else engine.notify('Opslaan mislukt.', 'warn');
+    });
+    document.getElementById('btnCycleLayout')?.addEventListener('click', () => {
+      const order: HudLayoutMode[] = ['default', 'classic', 'compact'];
+      this.hudLayout = order[(order.indexOf(this.hudLayout) + 1) % order.length];
+      const shell = document.getElementById('gameShell');
+      if (shell) shell.className = `game-shell layout-${this.hudLayout}`;
+      this.lastHudHtml = '';
+    });
+    document.getElementById('btnPause')?.addEventListener('click', () => {
+      engine.paused = !engine.paused;
+      this.lastHudHtml = '';
+    });
+    document.getElementById('btnMute')?.addEventListener('click', () => {
+      const muted = this.cb.onToggleMute();
+      engine.notify(muted ? 'Geluid gedempt.' : 'Geluid ingeschakeld.', 'info');
+    });
+    document.getElementById('btnMenu')?.addEventListener('click', () => this.cb.onExitToMenu());
+    document.getElementById('btnOpenAgeUp')?.addEventListener('click', () => {
+      this.showAgeUpModal = true;
+      this.renderModals(engine);
+    });
+    document.getElementById('btnOpenIdolatry')?.addEventListener('click', () => {
+      this.showIdolatryModal = true;
+      this.renderModals(engine);
+    });
+    document.getElementById('btnAutoWork')?.addEventListener('click', () => {
+      engine.autoAssignIdleWorkers(0);
+      this.lastHudHtml = '';
+    });
+
+    if (selectedWorkerIds.length > 0) {
+      document.getElementById('btnGatherFood')?.addEventListener('click', () => engine.commandGatherNearest(0, selectedWorkerIds, 'food'));
+      document.getElementById('btnGatherWood')?.addEventListener('click', () => engine.commandGatherNearest(0, selectedWorkerIds, 'wood'));
+      document.getElementById('btnGatherMetal')?.addEventListener('click', () => engine.commandGatherNearest(0, selectedWorkerIds, 'metal'));
+      document.getElementById('btnGatherGold')?.addEventListener('click', () => engine.commandGatherNearest(0, selectedWorkerIds, 'gold'));
+    }
+
+    if (primaryUnitId) {
+      document.getElementById('btnHeroSmall')?.addEventListener('click', () => engine.triggerHeroAbility(0, primaryUnitId, false));
+      document.getElementById('btnHeroLarge')?.addEventListener('click', () => engine.triggerHeroAbility(0, primaryUnitId, true));
+      document.getElementById('btnUnpack')?.addEventListener('click', () => engine.unpackCaravan(0, primaryUnitId));
+    }
+    if (selBldgId) {
+      document.getElementById('btnPackBldg')?.addEventListener('click', () => engine.packBuilding(0, selBldgId));
+      document.getElementById('btnUngarrison')?.addEventListener('click', () => engine.ungarrisonBuilding(0, selBldgId));
+    }
+
+    document.querySelectorAll('[data-build]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = (btn as HTMLElement).dataset.build as BuildingKind;
+        this.placingKind = this.placingKind === k ? null : k;
+        this.cb.onSelectBuildKind(this.placingKind);
+        this.lastHudHtml = '';
+      });
+    });
+
+    document.querySelectorAll('[data-train]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = (btn as HTMLElement).dataset.train!;
+        if (selBldgId) engine.queueUnit(0, selBldgId, uid);
+      });
+    });
+
+    document.querySelectorAll('[data-tech]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tid = (btn as HTMLElement).dataset.tech!;
+        if (selBldgId) engine.queueTech(0, selBldgId, tid);
+      });
+    });
+
+    document.querySelectorAll('[data-decree]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const did = (el as HTMLElement).dataset.decree!;
+        const ok = engine.triggerDecree(0, did, false);
+        if (!ok) engine.triggerDecree(0, did, true); // fallback to gold if Trouw insufficient
+      });
+    });
+
+    const mini = document.getElementById('minimapCanvas');
+    mini?.addEventListener('click', (e) => {
+      const rect = mini.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const nz = (e.clientY - rect.top) / rect.height - 0.5;
+      this.cb.onMinimapClick(nx * engine.mapSize, nz * engine.mapSize);
+    });
+  }
+
+  private drawMinimap(engine: GameEngine, fog?: FogOfWar): void {
+    const canvas = document.getElementById('minimapCanvas') as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.fillStyle = MAP_TYPES[engine.config.mapType].isDesert ? '#4c4028' : '#25331d';
+    ctx.fillRect(0, 0, w, h);
+
+    if (MAP_TYPES[engine.config.mapType].hasRiver) {
+      ctx.fillStyle = '#266b8a';
+      ctx.fillRect(w * 0.46, 0, w * 0.08, h);
+    }
+
+    const toM = (x: number, z: number) => ({
+      mx: ((x / engine.mapSize) + 0.5) * w,
+      my: ((z / engine.mapSize) + 0.5) * h,
+    });
+
+    // Water points (cyan)
+    for (const wp of engine.waterPoints) {
+      if (fog && !fog.isExplored(wp.x, wp.z)) continue;
+      const { mx, my } = toM(wp.x, wp.z);
+      ctx.fillStyle = '#6ad0fa';
+      ctx.beginPath();
+      ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Buildings (sanctuaries in gold)
+    for (const b of engine.buildings) {
+      if (fog && engine.areEnemies(0, b.owner) && !fog.isExplored(b.x, b.z)) continue;
+      const { mx, my } = toM(b.x, b.z);
+      ctx.fillStyle = BUILDINGS[b.kind].isSanctuary
+        ? '#f2cf66'
+        : !engine.areEnemies(0, b.owner)
+        ? FACTIONS[engine.players[b.owner]?.faction || 'juda'].teamColorHex
+        : '#d9534f';
+      ctx.fillRect(mx - 2.5, my - 2.5, 5, 5);
+    }
+
+    // Units
+    for (const u of engine.units) {
+      if (u.garrisonedInId) continue;
+      if (fog && engine.areEnemies(0, u.owner) && !fog.isVisible(u.x, u.z)) continue;
+      const { mx, my } = toM(u.x, u.z);
+      ctx.fillStyle = u.defId === 'ark' ? '#ffe066' : u.isHero ? '#ffffff' : !engine.areEnemies(0, u.owner) ? '#68a4ff' : '#ff6b6b';
+      ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
+    }
+  }
+
+  private renderModals(engine: GameEngine): void {
+    const mRoot = document.getElementById('modalRoot');
+    if (!mRoot) return;
+
+    if (engine.gameOver) {
+      if (mRoot.dataset.mode === 'gameover') return;
+      mRoot.dataset.mode = 'gameover';
+      mRoot.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-box panel-box" style="text-align:center">
+            <h2>${engine.gameOver.victory ? 'OVERWINNING' : 'NEDERLAAG'}</h2>
+            <p style="font-size:14px; line-height:1.5">${engine.gameOver.reason}</p>
+            <p style="font-size:12px; color:#cbb996">Score: ${engine.players[0].score} · ${FACTIONS[engine.players[0].faction].meterName}: ${Math.round(engine.players[0].trouw)}</p>
+            <div style="margin-top:16px"><button class="primary" id="btnBackMenu">Terug naar Hoofdmenu</button></div>
+          </div>
+        </div>
+      `;
+      document.getElementById('btnBackMenu')?.addEventListener('click', () => this.cb.onExitToMenu());
+      return;
+    }
+
+    if (engine.activeDilemma) {
+      if (mRoot.dataset.mode === `dilemma_${engine.activeDilemma.id}`) return;
+      mRoot.dataset.mode = `dilemma_${engine.activeDilemma.id}`;
+      const d = engine.activeDilemma;
+      mRoot.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-box panel-box">
+            <span class="badge">${d.speaker}</span>
+            <h2>${d.title}</h2>
+            <p style="font-size:14px; line-height:1.5">${d.text}</p>
+            <div class="choice-grid">
+              ${d.options
+                .map(
+                  (o) => `<div class="choice-card">
+                    <h3>${o.label}</h3>
+                    <p>${o.description}</p>
+                    <button class="primary" data-dilemma-opt="${o.id}">Kies</button>
+                  </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+      `;
+      mRoot.querySelectorAll('[data-dilemma-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          engine.resolveDilemma((btn as HTMLElement).dataset.dilemmaOpt!);
+          mRoot.dataset.mode = '';
+          mRoot.innerHTML = '';
+        });
+      });
+      return;
+    }
+
+    if (this.showAgeUpModal) {
+      if (mRoot.dataset.mode === 'ageup') return;
+      mRoot.dataset.mode = 'ageup';
+      const p = engine.players[0];
+      const nextAge = (p.age + 1) as AgeNumber;
+      const f = FACTIONS[p.faction];
+      const choices = f.councilIds
+        .map((id) => COUNCIL_FIGURES[id])
+        .filter(Boolean)
+        .slice(0, 3);
+      mRoot.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-box panel-box">
+            <h2>Overgang naar Tijdperk ${AGES[nextAge].roman}: ${AGES[nextAge].name}</h2>
+            <p style="font-size:13px; color:#cbb996">Kies één sleutelfiguur voor De Raad. Deze keuze bepaalt uw passieve bonus en decreten.</p>
+            <div class="choice-grid">
+              ${choices
+                .map(
+                  (c) => `<div class="choice-card">
+                    <h3>${c.name}</h3>
+                    <small style="color:var(--gold)">${c.title}</small>
+                    <p>${c.passiveDesc}</p>
+                    <p style="font-size:11px; color:#cbb996">Groot decreet: <b>${c.decrees.find((d) => d.isLarge)?.name}</b></p>
+                    <button class="primary" data-pick-council="${c.id}">Kies ${c.name}</button>
+                  </div>`
+                )
+                .join('')}
+            </div>
+            <div style="margin-top:12px; text-align:right"><button id="btnCloseModal">Annuleren</button></div>
+          </div>
+        </div>
+      `;
+      mRoot.querySelectorAll('[data-pick-council]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          engine.startAgeUp(0, (btn as HTMLElement).dataset.pickCouncil!);
+          this.showAgeUpModal = false;
+          mRoot.dataset.mode = '';
+          mRoot.innerHTML = '';
+        });
+      });
+      document.getElementById('btnCloseModal')?.addEventListener('click', () => {
+        this.showAgeUpModal = false;
+        mRoot.dataset.mode = '';
+        mRoot.innerHTML = '';
+      });
+      return;
+    }
+
+    if (this.showIdolatryModal) {
+      if (mRoot.dataset.mode === 'idolatry') return;
+      mRoot.dataset.mode = 'idolatry';
+      const f = FACTIONS[engine.players[0].faction];
+      mRoot.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-box panel-box">
+            <h2>Verzoeking op het Verbond-spoor</h2>
+            <p style="font-size:13px; color:#cbb996">Korte militaire of economische spike — ten koste van zware schuld op uw ${f.meterName}-meter en oordeelrisico (droogte, plaag, moreelverlies).</p>
+            <div class="choice-grid">
+              <div class="choice-card">
+                <h3>Afgoderij (Hoogaltaar / Baäl)</h3>
+                <p>Direct <b>+240 Goud</b>, maar <b>−30 ${f.meterName}</b>. Hoge kans op oordeel-events in de schuld.</p>
+                <button class="danger" id="btnDoIdol">Kies Afgoderij</button>
+              </div>
+              <div class="choice-card">
+                <h3>Buitenlands Verbond</h3>
+                <p>Direct <b>2 Strijdwagens + 1 Boogschutter</b>, maar <b>−20 ${f.meterName}</b>.</p>
+                <button class="danger" id="btnDoAlly">Sluit Buitenlands Verbond</button>
+              </div>
+            </div>
+            <div style="margin-top:12px; text-align:right"><button id="btnCloseModal">Sluiten</button></div>
+          </div>
+        </div>
+      `;
+      document.getElementById('btnDoIdol')?.addEventListener('click', () => {
+        engine.triggerIdolatryOrAlliance(0, 'idolatry');
+        this.showIdolatryModal = false;
+        mRoot.dataset.mode = '';
+        mRoot.innerHTML = '';
+      });
+      document.getElementById('btnDoAlly')?.addEventListener('click', () => {
+        engine.triggerIdolatryOrAlliance(0, 'alliance');
+        this.showIdolatryModal = false;
+        mRoot.dataset.mode = '';
+        mRoot.innerHTML = '';
+      });
+      document.getElementById('btnCloseModal')?.addEventListener('click', () => {
+        this.showIdolatryModal = false;
+        mRoot.dataset.mode = '';
+        mRoot.innerHTML = '';
+      });
+      return;
+    }
+
+    if (mRoot.dataset.mode) {
+      mRoot.dataset.mode = '';
+      mRoot.innerHTML = '';
+    }
+  }
+
+  private disposeHomeCity(): void {
+    if (this.homeCity) {
+      this.homeCity.dispose();
+      this.homeCity = null;
+    }
+  }
+}
+
+function formatCostShort(c: { food?: number; wood?: number; metal?: number; gold?: number; trouw?: number }): string {
+  const parts: string[] = [];
+  if (c.food) parts.push(`${c.food}V`);
+  if (c.wood) parts.push(`${c.wood}H`);
+  if (c.metal) parts.push(`${c.metal}M`);
+  if (c.gold) parts.push(`${c.gold}G`);
+  if (c.trouw) parts.push(`${c.trouw}T`);
+  return parts.join(' ') || 'Gratis';
+}
