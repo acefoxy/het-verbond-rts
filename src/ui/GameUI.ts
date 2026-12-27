@@ -22,6 +22,7 @@ import { FogOfWar } from '../render/FogOfWar';
 import { HomeCityScene } from '../render/HomeCityScene';
 import { GraphicsQuality } from '../render/PostFX';
 import { getPortraitSvg, RES_ICONS } from './icons';
+import { WorldMapView } from './WorldMapView';
 
 export interface UIAppCallbacks {
   onStartGame: (config: GameConfig, restoreSnap?: SavedGameSnapshot) => void;
@@ -37,9 +38,10 @@ export class GameUI {
   private root: HTMLElement;
   private cb: UIAppCallbacks;
   private homeCity: HomeCityScene | null = null;
+  private worldMap: WorldMapView | null = null;
 
   // Menu state
-  private menuTab: 'flagship' | 'campaigns' | 'skirmish' | 'codex' = 'flagship';
+  private menuTab: 'worldmap' | 'flagship' | 'campaigns' | 'skirmish' | 'codex' = 'worldmap';
   private selectedCampaignId = 1;
   private homeFaction: FactionId = 'juda';
   private homeAge: AgeNumber = 3;
@@ -69,9 +71,11 @@ export class GameUI {
   public showMainMenu(): void {
     setLang(getLang());
     this.disposeHomeCity();
+    this.disposeWorldMap();
     const lang = getLang();
+    const isMap = this.menuTab === 'worldmap';
     this.root.innerHTML = `
-      <div class="menu-screen">
+      <div class="menu-screen ${isMap ? 'menu-screen-worldmap' : ''}">
         <div class="menu-bg-3d" id="homeCityCanvas"></div>
         <div class="menu-sidebar">
           <div class="menu-title" style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
@@ -82,6 +86,7 @@ export class GameUI {
             <button id="btnLangMenu" class="primary" style="padding:5px 9px; font-size:12px; flex-shrink:0" title="Switch language / Wissel taal">${lang === 'en' ? '🇬🇧 EN → NL' : '🇳🇱 NL → EN'}</button>
           </div>
           <div class="menu-nav">
+            <button id="tab_worldmap" class="menu-nav-hero ${this.menuTab === 'worldmap' ? 'active' : ''}">${t('tabWorldMap')}</button>
             <button id="tab_flagship" class="${this.menuTab === 'flagship' ? 'active' : ''}">${t('tabFlagship')}</button>
             <button id="tab_campaigns" class="${this.menuTab === 'campaigns' ? 'active' : ''}">${t('tabCampaigns')}</button>
             <button id="tab_skirmish" class="${this.menuTab === 'skirmish' ? 'active' : ''}">${t('tabSkirmish')}</button>
@@ -122,7 +127,10 @@ export class GameUI {
             • ${t('ctrlCam')}
           </div>
         </div>
-        <div class="homecity-bar panel-box">
+        ${
+          isMap
+            ? ''
+            : `<div class="homecity-bar panel-box">
           <span style="font-size:12px; color:var(--gold)">Home City:</span>
           <select id="hcFaction">
             ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.homeFaction ? 'selected' : ''}>${tFactionName(f.id, f.shortName)}</option>`).join('')}
@@ -130,15 +138,16 @@ export class GameUI {
           <select id="hcAge">
             ${([1, 2, 3, 4, 5] as AgeNumber[]).map((a) => `<option value="${a}" ${a === this.homeAge ? 'selected' : ''}>${t('age')} ${AGES[a].roman}</option>`).join('')}
           </select>
-        </div>
-        <div class="menu-content">
-          <div class="menu-card panel-box" id="menuTabBody"></div>
+        </div>`
+        }
+        <div class="menu-content ${isMap ? 'menu-content-worldmap' : ''}">
+          <div class="menu-card panel-box ${isMap ? 'menu-card-worldmap' : ''}" id="menuTabBody"></div>
         </div>
       </div>
     `;
 
     const bgEl = document.getElementById('homeCityCanvas');
-    if (bgEl) {
+    if (bgEl && !isMap) {
       this.homeCity = new HomeCityScene(bgEl);
       this.homeCity.setFactionAndAge(this.homeFaction, this.homeAge);
     }
@@ -148,9 +157,9 @@ export class GameUI {
       this.showMainMenu();
     });
 
-    (['flagship', 'campaigns', 'skirmish', 'codex'] as const).forEach((t) => {
-      document.getElementById(`tab_${t}`)?.addEventListener('click', () => {
-        this.menuTab = t;
+    (['worldmap', 'flagship', 'campaigns', 'skirmish', 'codex'] as const).forEach((tabId) => {
+      document.getElementById(`tab_${tabId}`)?.addEventListener('click', () => {
+        this.menuTab = tabId;
         this.showMainMenu();
       });
     });
@@ -183,6 +192,24 @@ export class GameUI {
   private renderMenuTabBody(): void {
     const body = document.getElementById('menuTabBody');
     if (!body) return;
+    this.disposeWorldMap();
+
+    if (this.menuTab === 'worldmap') {
+      this.worldMap = new WorldMapView(body, this.selectedCampaignId, {
+        onSelectCampaign: (cid) => {
+          this.selectedCampaignId = cid;
+        },
+        onLaunchMission: (m) => {
+          this.pendingBriefingMission = m;
+          this.showBriefingModal();
+        },
+        onSwitchToListView: () => {
+          this.menuTab = 'campaigns';
+          this.showMainMenu();
+        },
+      });
+      return;
+    }
 
     if (this.menuTab === 'flagship') {
       const flagships: MissionDefinition[] = [];
@@ -222,7 +249,10 @@ export class GameUI {
             ).join('')}
           </div>
           <div>
-            <h2 style="margin:0 0 4px; color:var(--gold)">${cur.title} — ${cur.era}</h2>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap">
+              <h2 style="margin:0 0 4px; color:var(--gold)">${cur.title} — ${cur.era}</h2>
+              <button id="btnOpenCampWorldMap" class="primary" style="font-size:12px">${t('openMapView')}</button>
+            </div>
             <p style="margin:0 0 10px; font-size:12px; color:#dfd0b0">${cur.arc} <b>Les:</b> ${cur.lesson}.</p>
             <div class="mission-list">
               ${cur.missions
@@ -251,6 +281,10 @@ export class GameUI {
           this.selectedCampaignId = Number((btn as HTMLElement).dataset.selectCamp);
           this.renderMenuTabBody();
         });
+      });
+      document.getElementById('btnOpenCampWorldMap')?.addEventListener('click', () => {
+        this.menuTab = 'worldmap';
+        this.showMainMenu();
       });
     } else if (this.menuTab === 'skirmish') {
       body.innerHTML = `
@@ -436,6 +470,7 @@ export class GameUI {
 
   public mountGameShell(): HTMLElement {
     this.disposeHomeCity();
+    this.disposeWorldMap();
     this.lastHudHtml = '';
     this.showIdolatryModal = false;
     this.showAgeUpModal = false;
@@ -899,16 +934,25 @@ export class GameUI {
     if (engine.gameOver) {
       if (mRoot.dataset.mode === 'gameover') return;
       mRoot.dataset.mode = 'gameover';
+      const isCampaign = engine.config.mode === 'campaign' && !!engine.config.mission;
       mRoot.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-box panel-box" style="text-align:center">
             <h2>${engine.gameOver.victory ? t('victory') : t('defeat')}</h2>
             <p style="font-size:14px; line-height:1.5">${engine.gameOver.reason}</p>
             <p style="font-size:12px; color:#cbb996">Score: ${engine.players[0].score} · ${tMeterName(FACTIONS[engine.players[0].faction].meterName)}: ${Math.round(engine.players[0].trouw)}</p>
-            <div style="margin-top:16px"><button class="primary" id="btnBackMenu">${t('backToMenu')}</button></div>
+            <div style="margin-top:16px; display:flex; justify-content:center; gap:10px; flex-wrap:wrap">
+              ${isCampaign ? `<button class="primary" id="btnBackWorldMap">${t('viewWorldMap')}</button>` : ''}
+              <button class="${isCampaign ? '' : 'primary'}" id="btnBackMenu">${t('backToMenu')}</button>
+            </div>
           </div>
         </div>
       `;
+      document.getElementById('btnBackWorldMap')?.addEventListener('click', () => {
+        if (engine.config.mission) this.selectedCampaignId = engine.config.mission.campaignId;
+        this.menuTab = 'worldmap';
+        this.cb.onExitToMenu();
+      });
       document.getElementById('btnBackMenu')?.addEventListener('click', () => this.cb.onExitToMenu());
       return;
     }
@@ -1050,6 +1094,13 @@ export class GameUI {
     if (this.homeCity) {
       this.homeCity.dispose();
       this.homeCity = null;
+    }
+  }
+
+  private disposeWorldMap(): void {
+    if (this.worldMap) {
+      this.worldMap.dispose();
+      this.worldMap = null;
     }
   }
 }

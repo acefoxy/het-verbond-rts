@@ -105,9 +105,31 @@ button.danger {
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
+.menu-nav-hero {
+  grid-column: 1 / -1;
+  padding: 9px 11px;
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 0.03em;
+  border-color: var(--gold);
+}
 .menu-nav button.active {
   border-color: var(--gold);
-  background: linear-gradient(180deg, #6e5425, #3d2d14);
+  background: linear-gradient(180deg, #8b6a2c, #4f3a15);
+  color: #fff8e6;
+}
+.menu-content.menu-content-worldmap {
+  justify-content: stretch;
+  padding: 12px 14px;
+  overflow: hidden;
+}
+.menu-card.menu-card-worldmap {
+  padding: 10px 12px;
+  height: calc(100vh - 24px);
+  max-height: none;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 .menu-content {
   position: relative;
@@ -275,7 +297,7 @@ button.danger {
 
 .hud-objectives {
   position: absolute;
-  top: 66px;
+  top: 90px;
   left: 14px;
   width: 280px;
   padding: 8px 10px;
@@ -554,4 +576,139 @@ button.danger {
   text-shadow: 0 1px 4px #000, 0 0 2px #000;
   transform: translate(-50%, -50%);
   white-space: nowrap;
+}
+
+/* === BIBLICAL CAMPAIGN WORLD MAP ATLAS === */
+.wm-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+}
+.wm-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(138, 112, 56, 0.45);
+}
+.wm-eyebrow {
+  font-size: 11px;
+  color: var(--gold);
+  font-weight: bold;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.wm-journey-line {
+  font-size: 13px;
+  color: #f4e6c6;
+  margin-top: 2px;
+}
+.wm-toolbar {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.wm-toolbar button {
+  padding: 5px 9px;
+  font-size: 11px;
+}
+.wm-toolbar button.active {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #6e5425, #3d2d14);
+  color: #fff8e6;
+}
+.wm-stage {
+  position: relative;
+  flex: 1;
+  min-height: 280px;
+  border: 2px solid #8a6c34;
+  background: #223b47;
+  overflow: hidden;
+  box-shadow: inset 0 0 24px rgba(18, 11, 5, 0.55);
+}
+.wm-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.wm-inspector {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(120, 88, 46, 0.25), transparent 68%),
+    linear-gradient(180deg, rgba(46, 32, 19, 0.96), rgba(20, 14, 9, 0.97));
+  border: 1px solid #9c7c3e;
+}
+.wm-inspector-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 185px;
+}
+.wm-timeline {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 2px 2px;
+  flex-shrink: 0;
+}
+.wm-timeline::-webkit-scrollbar {
+  height: 6px;
+}
+.wm-timeline::-webkit-scrollbar-thumb {
+  background: var(--gold-dim);
+}
+.wm-camp-pill {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  font-size: 11px;
+  text-align: left;
+  border-color: rgba(138, 112, 56, 0.55);
+  white-space: nowrap;
+}
+.wm-camp-pill.active {
+  border-color: var(--camp-col, var(--gold));
+  background: linear-gradient(180deg, rgba(122, 92, 38, 0.72), rgba(44, 30, 14, 0.95));
+  box-shadow: 0 0 10px rgba(212, 179, 106, 0.35);
+}
+.wm-camp-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+.wm-camp-name {
+  font-weight: bold;
+  color: #f6e8c8;
+}
+.wm-camp-prog {
+  font-size: 10px;
+  color: #cbb996;
+}
+@keyframes wmPulse {
+  0% { opacity: 0.92; transform: scale(1); }
+  50% { opacity: 0.3; transform: scale(1.25); }
+  100% { opacity: 0.92; transform: scale(1); }
+}
+.wm-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wmPulse 1.8s ease-in-out infinite;
+}
+.wm-pin:hover circle,
+.wm-pin:hover polygon {
+  filter: brightness(1.22);
 }

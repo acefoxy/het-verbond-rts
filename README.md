@@ -9,6 +9,7 @@ A full 3D real-time strategy game built with **Three.js + TypeScript + Vite**, i
 
 - **5 Historical Ages (I–V):** The Patriarchs, Exodus & Judges, The United Kingdom, Divided Kingdom & Assyria, and Exile & Return — with visible architectural evolution.
 - **9 Asymmetric Civilizations:** Hebrews/Judah, Northern Kingdom of Israel, Egypt, Canaan/Philistia, Midian/Amalek, Aram-Damascus, Neo-Assyria, Neo-Babylonia, and Persia — each with unique units, techs, wonders, architectural palettes, and AI personalities.
+- **Interactive Biblical World Map Atlas:** Follow animated journeys across the Ancient Near East (Egypt, Sinai, Canaan, Aram, Assyria, Babylon, Ur, Persia) — watch Abraham trek from **Ur of the Chaldeans via Haran into the Promised Land**, Moses cross the Red Sea, and the Return from Exile, with clickable mission pins, Canaan zoom, and an All-12-Campaigns overview.
 - **12 Campaigns (95 Missions) + 9 Hand-Crafted Biblical Setpieces:**
   - *Joseph in Egypt*, *Crossing the Red Sea*, *The Walls of Jericho*, *Gideon & the 300*, *David vs. Goliath*, *Elijah on Mount Carmel*, *Hezekiah vs. Sennacherib (Jerusalem 701)*, *Cyrus Takes Babylon*, and *Nehemiah: Trowel and Sword* — plus playable Empire Chronicles (Egypt, Philistia, Midian, Aram, Assyria, Babylon, Persia)!
 - **Skirmish Lobby (1v1 & 2v2):** 4 Era Windows (Window A, B, C, Full Ladder), 8 Map Types, and 4 Difficulty Levels (**Peaceful — 5 min truce**, **Story**, **Normal**, **Hard**).
