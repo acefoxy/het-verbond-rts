@@ -443,7 +443,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDefinition> = {
     packable: true,
     packableUntilAge: 2,
     isDropOff: ['food', 'wood', 'metal', 'gold'],
-    trains: ['worker', 'herd', 'caravan'],
+    trains: ['worker', 'herd', 'caravan', 'trained_servant', 'spearman', 'slinger'],
     attack: 6,
     range: 9,
     roofStyle: 'Tentcluster',

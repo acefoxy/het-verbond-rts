@@ -289,7 +289,7 @@ export class GameEngine {
       const f = FACTIONS[p.faction];
       const baseKind: BuildingKind = f.nomadStart && p.age === 1 ? 'tent_camp' : 'town_center';
       this.spawnBuilding(baseKind, owner, bx, bz, true);
-      this.spawnBuilding('house', owner, bx + (owner === 0 ? -8 : 8), bz + (owner === 0 ? 6 : -6), true);
+      this.spawnBuilding(f.nomadStart && p.age === 1 ? 'kraal' : 'house', owner, bx + (owner === 0 ? -8 : 8), bz + (owner === 0 ? 6 : -6), true);
 
       const sancKind: BuildingKind = p.age >= 3 ? 'temple' : p.age === 2 ? 'tabernacle' : 'altar';
       this.spawnBuilding(sancKind, owner, bx + (owner === 0 ? 9 : -9), bz + (owner === 0 ? 5 : -5), true);
@@ -302,8 +302,14 @@ export class GameEngine {
       for (let i = 0; i < 6; i++) {
         this.spawnUnit('worker', owner, bx + (i - 2.5) * 2.2, bz + (owner === 0 ? -5.5 : 5.5));
       }
-      // Herds for nomad start
-      if (f.nomadStart || p.age === 1) {
+      // Lush flocks & mobile caravan tent for Nomad starts!
+      if (f.nomadStart && p.age === 1) {
+        for (let h = 0; h < 4; h++) {
+          this.spawnUnit('herd', owner, bx - 6 + (h % 2) * 3, bz - 4 + Math.floor(h / 2) * 3);
+        }
+        const packCar = this.spawnUnit('caravan', owner, bx + (owner === 0 ? 5 : -5), bz + (owner === 0 ? 7 : -7));
+        packCar.packedBuildingKind = 'tent_camp';
+      } else if (p.age === 1) {
         this.spawnUnit('herd', owner, bx - 6, bz - 4);
         this.spawnUnit('herd', owner, bx - 4, bz - 6);
       }

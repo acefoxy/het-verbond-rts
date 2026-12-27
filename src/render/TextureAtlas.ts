@@ -31,6 +31,10 @@ export interface PBRMaterialSet {
   leafCard: THREE.MeshStandardMaterial;
   groundDecalAlpha: THREE.CanvasTexture;
   plaster: THREE.MeshStandardMaterial;
+  faceBearded: THREE.MeshStandardMaterial;
+  faceClean: THREE.MeshStandardMaterial;
+  faceElder: THREE.MeshStandardMaterial;
+  villagerRobes: THREE.MeshStandardMaterial[];
   // Real 1K Poly Haven photographic PBR sets for GPU terrain shader
   phSand: PolyHavenTexTriplet;
   phGrass: PolyHavenTexTriplet;
@@ -310,6 +314,167 @@ function genBotanicalLeafCard(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Painterly UV-mapped Near-Eastern face texture (eyes, brows, nose, warm skin, optional beard) */
+function genPaintedFace(style: 'bearded' | 'clean' | 'elder'): THREE.CanvasTexture {
+  const w = 256;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  // Base warm Mediterranean olive-bronze skin gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#c28c62');
+  grad.addColorStop(0.5, '#d49f74');
+  grad.addColorStop(1, '#b57e54');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Sphere front UV sits around x = 0.25*w (wait: Three.js SphereGeometry u=0.25 faces +Z when rotated -PI/2, or u=0.5 faces -X; we rotate head mesh so u=0.5 faces +Z!)
+  const cx = w * 0.5;
+  const cy = h * 0.48;
+
+  // Hair / sideburns on back & sides
+  const hairCol = style === 'elder' ? '#d8d2c5' : '#261810';
+  ctx.fillStyle = hairCol;
+  ctx.fillRect(0, 0, w, h * 0.24);
+  ctx.fillRect(0, 0, w * 0.24, h * 0.72);
+  ctx.fillRect(w * 0.76, 0, w * 0.24, h * 0.72);
+
+  // Subtle warm cheek blush
+  ctx.fillStyle = 'rgba(186, 86, 62, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(cx - 22, cy + 8, 12, 7, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + 22, cy + 8, 12, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Brow ridge shadow & expressive eyebrows
+  ctx.fillStyle = 'rgba(85, 48, 28, 0.22)';
+  ctx.fillRect(cx - 32, cy - 14, 64, 8);
+  ctx.strokeStyle = style === 'elder' ? '#b8b0a0' : '#21140d';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - 28, cy - 11);
+  ctx.quadraticCurveTo(cx - 17, cy - 16, cx - 7, cy - 11);
+  ctx.moveTo(cx + 7, cy - 11);
+  ctx.quadraticCurveTo(cx + 17, cy - 16, cx + 28, cy - 11);
+  ctx.stroke();
+
+  // Eyes (sclera + dark iris + bright specular catchlight)
+  for (const sx of [-16, 16]) {
+    ctx.fillStyle = '#f5ede0';
+    ctx.beginPath();
+    ctx.ellipse(cx + sx, cy - 2, 7.5, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#241710';
+    ctx.beginPath();
+    ctx.arc(cx + sx, cy - 2, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx + sx + 1.4, cy - 3.3, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Nose bridge & soft nostril shadow
+  ctx.strokeStyle = 'rgba(110, 68, 42, 0.55)';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 8);
+  ctx.lineTo(cx - 2, cy + 8);
+  ctx.lineTo(cx + 4, cy + 9);
+  ctx.stroke();
+
+  // Beard / mustache / warm mouth
+  if (style === 'bearded' || style === 'elder') {
+    ctx.fillStyle = hairCol;
+    ctx.beginPath();
+    ctx.moveTo(cx - 34, cy + 8);
+    ctx.quadraticCurveTo(cx, cy + 16, cx + 34, cy + 8);
+    ctx.lineTo(cx + 38, h);
+    ctx.lineTo(cx - 38, h);
+    ctx.closePath();
+    ctx.fill();
+    // Subtle beard hair strokes
+    ctx.strokeStyle = style === 'elder' ? '#f2ece0' : '#3d281c';
+    ctx.lineWidth = 1.6;
+    for (let bx = cx - 28; bx <= cx + 28; bx += 5) {
+      ctx.beginPath();
+      ctx.moveTo(bx, cy + 14);
+      ctx.lineTo(bx + (bx - cx) * 0.08, h - 2);
+      ctx.stroke();
+    }
+    // Mouth line tucked under mustache
+    ctx.strokeStyle = '#7d4433';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 9, cy + 20);
+    ctx.quadraticCurveTo(cx, cy + 23, cx + 9, cy + 20);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#a85a47';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 19, 9, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Richly woven historical Near-Eastern robe fabric with pleated drapery, sash & embroidered hem */
+function genEmbroideredRobe(baseHex: string, stripeHex: string, trimHex: string): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = createCanvas(size);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Vertical drapery folds (light & shadow pleats so robes look sculpted and soft!)
+  for (let x = 0; x < size; x += 16) {
+    const g = ctx.createLinearGradient(x, 0, x + 16, 0);
+    g.addColorStop(0, 'rgba(25,15,8,0.22)');
+    g.addColorStop(0.45, 'rgba(255,248,232,0.14)');
+    g.addColorStop(1, 'rgba(25,15,8,0.22)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, 16, size);
+  }
+
+  // Subtle horizontal woven stripes
+  ctx.fillStyle = stripeHex;
+  ctx.globalAlpha = 0.32;
+  for (let y = 24; y < size - 44; y += 28) {
+    ctx.fillRect(0, y, size, 6);
+  }
+  ctx.globalAlpha = 1.0;
+
+  // Embroidered neckline collar at top
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(0, 0, size, 16);
+  ctx.fillStyle = '#e5c165';
+  ctx.fillRect(0, 14, size, 4);
+
+  // Decorative woven border near bottom hem (authentic Ancient Near East garment!)
+  ctx.fillStyle = trimHex;
+  ctx.fillRect(0, size - 34, size, 16);
+  ctx.fillStyle = '#e5c165';
+  for (let x = 4; x < size; x += 16) {
+    ctx.beginPath();
+    ctx.moveTo(x + 6, size - 32);
+    ctx.lineTo(x + 12, size - 26);
+    ctx.lineTo(x + 6, size - 20);
+    ctx.lineTo(x, size - 26);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillRect(0, size - 16, size, 4);
+
+  return toRepeatTex(c, 1, 1, true);
+}
+
 let _cached: PBRMaterialSet | null = null;
 
 export function getPBRMaterials(): PBRMaterialSet {
@@ -433,6 +598,15 @@ export function getPBRMaterials(): PBRMaterialSet {
       color: 0xe8dac0,
       roughness: 0.92,
     }),
+    faceBearded: new THREE.MeshStandardMaterial({ map: genPaintedFace('bearded'), roughness: 0.72, metalness: 0.0 }),
+    faceClean: new THREE.MeshStandardMaterial({ map: genPaintedFace('clean'), roughness: 0.72, metalness: 0.0 }),
+    faceElder: new THREE.MeshStandardMaterial({ map: genPaintedFace('elder'), roughness: 0.72, metalness: 0.0 }),
+    villagerRobes: [
+      new THREE.MeshStandardMaterial({ map: genEmbroideredRobe('#e3d2b0', '#b89462', '#8c3b28'), normalMap: phFabric.nor, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: genEmbroideredRobe('#c99d6e', '#8a5d36', '#4a6136'), normalMap: phFabric.nor, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: genEmbroideredRobe('#b56c49', '#7d3f24', '#d4b36a'), normalMap: phFabric.nor, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: genEmbroideredRobe('#6d7a52', '#475233', '#b88f46'), normalMap: phFabric.nor, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.88 }),
+    ],
     scaleArmorBronze: new THREE.MeshStandardMaterial({
       map: bronzeScale.map,
       bumpMap: bronzeScale.bump,

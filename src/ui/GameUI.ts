@@ -559,11 +559,18 @@ export class GameUI {
       }
     } else {
       // Building placement palette (AoE IV stack showing locked future ages greyed out)
-      const buildOrder: BuildingKind[] = [
-        'house', 'well', 'granary', 'farm', 'lumber_camp', 'mining_camp',
-        'altar', 'tabernacle', 'temple', 'barracks', 'smithy', 'stable',
-        'siege_workshop', 'market', 'wall', 'gate', 'tower', 'fort', 'wonder',
-      ];
+      const buildOrder: BuildingKind[] =
+        p.age === 1 && f.nomadStart
+          ? [
+              'house', 'well', 'kraal', 'altar', 'tent_camp', 'lumber_camp', 'mining_camp',
+              'granary', 'market', 'barracks', 'tabernacle', 'temple', 'smithy', 'stable',
+              'wall', 'gate', 'tower', 'fort', 'wonder',
+            ]
+          : [
+              'house', 'well', 'granary', 'farm', 'lumber_camp', 'mining_camp',
+              'altar', 'tabernacle', 'temple', 'barracks', 'smithy', 'stable',
+              'siege_workshop', 'market', 'wall', 'gate', 'tower', 'fort', 'wonder',
+            ];
       for (const bk of buildOrder) {
         const bDef = BUILDINGS[bk];
         const reqAge = bk === 'wonder' ? p.maxAge : bDef.minAge;

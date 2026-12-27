@@ -96,15 +96,72 @@ export function createDetailedBuilding(
   });
 
   const darkOpeningMat = new THREE.MeshStandardMaterial({ color: 0x1a120b, roughness: 0.95 });
+  const isNomadAge = age === 1 && fDef.nomadStart;
 
-  // Soft feathered cobblestone ground decal (blends seamlessly into terrain, never a hard round disc!)
-  if (kind !== 'farm' && kind !== 'wall') {
+  // Soft feathered cobblestone ground decal for settled cities (NOT for nomad tents on desert sand!)
+  if (kind !== 'farm' && kind !== 'wall' && !isNomadAge) {
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(r * 2.85, r * 2.85), mats.courtyard);
     pad.rotation.x = -Math.PI / 2;
     pad.position.y = 0.07;
     pad.receiveShadow = true;
     g.add(pad);
   }
+
+  // Helper: authentic Bedouin woven black/brown goat-hair canopy tent with ridge poles & guy-ropes
+  const addBedouinTent = (tw: number, td: number, th: number, ox = 0, oz = 0, rotY = 0) => {
+    const tg = new THREE.Group();
+    tg.position.set(ox, 0, oz);
+    tg.rotation.y = rotY;
+
+    // Sloped saddle-like goat-hair canopy (2 pitched roof planes + rear cloth wall)
+    const slopeLen = Math.hypot(td * 0.55, th * 0.55);
+    const angle = Math.atan2(th * 0.48, td * 0.52);
+    for (const s of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(tw, 0.08, slopeLen), mats.tentCloth);
+      panel.position.set(0, th * 0.78, s * td * 0.27);
+      panel.rotation.x = s * angle;
+      panel.castShadow = true;
+      panel.receiveShadow = true;
+      tg.add(panel);
+    }
+    // Back woven curtain wall (front stays open & inviting like a real Bedouin patriarch tent!)
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(tw * 0.94, th * 0.62, 0.07), mats.tentCloth);
+    backWall.position.set(0, th * 0.31, -td * 0.46);
+    backWall.castShadow = true;
+    tg.add(backWall);
+
+    // Striped team accent border along front eaves
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.04, 0.14, 0.09), bannerMat);
+    trim.position.set(0, th * 0.56, td * 0.52);
+    tg.add(trim);
+
+    // Wooden ridge & corner poles + angled guy ropes staked into the desert floor
+    const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, tw + 0.3, 6), mats.wood);
+    ridge.rotation.z = Math.PI / 2;
+    ridge.position.y = th;
+    tg.add(ridge);
+
+    for (const sx of [-tw * 0.45, 0, tw * 0.45]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, th + 0.25, 6), mats.wood);
+      pole.position.set(sx, (th + 0.25) / 2, 0);
+      pole.castShadow = true;
+      tg.add(pole);
+    }
+    for (const sx of [-tw * 0.46, tw * 0.46]) {
+      for (const sz of [-td * 0.48, td * 0.48]) {
+        const cornerPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, th * 0.58, 6), mats.wood);
+        cornerPole.position.set(sx, th * 0.29, sz);
+        tg.add(cornerPole);
+        // Guy-rope stretching down to wooden stake
+        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.35, 4), mats.leather);
+        rope.position.set(sx + Math.sign(sx) * 0.35, th * 0.32, sz + Math.sign(sz) * 0.35);
+        rope.rotation.z = -Math.sign(sx) * 0.55;
+        rope.rotation.x = Math.sign(sz) * 0.55;
+        tg.add(rope);
+      }
+    }
+    g.add(tg);
+  };
 
   // Helper: authentic projecting Near-Eastern cedar ceiling rafters along building roofline
   const addCedarRafters = (w: number, d: number, y: number) => {
@@ -157,42 +214,123 @@ export function createDetailedBuilding(
     }
   };
 
-  if (kind === 'tent_camp' || (kind === 'house' && age === 1 && fDef.nomadStart)) {
-    // Rich Bedouin goat-hair tent cluster with ridge pole, awning & campfire
-    const main = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, r * 0.85, 6), mats.tentCloth);
-    main.position.y = r * 0.45;
-    main.castShadow = true;
-    main.receiveShadow = true;
-    g.add(main);
-
-    const trim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.68, 0.1, 6, 18), bannerMat);
-    trim.rotation.x = Math.PI / 2;
-    trim.position.y = 0.25;
-    g.add(trim);
-
+  if (kind === 'tent_camp' || (kind === 'house' && isNomadAge)) {
+    // Authentic Bedouin Goat-Hair Patriarch Encampment (zero brick walls!)
     if (kind === 'tent_camp') {
-      const sub1 = new THREE.Mesh(new THREE.ConeGeometry(r * 0.44, r * 0.55, 6), mats.tentCloth);
-      sub1.position.set(r * 0.52, r * 0.28, r * 0.36);
-      sub1.castShadow = true;
-      g.add(sub1);
+      addBedouinTent(4.4, 3.0, 2.35, 0, -0.4, 0);
+      addBedouinTent(2.5, 1.8, 1.55, -2.5, 1.3, 0.55);
+      addBedouinTent(2.3, 1.7, 1.45, 2.6, 1.1, -0.5);
 
-      const sub2 = new THREE.Mesh(new THREE.ConeGeometry(r * 0.38, r * 0.48, 6), mats.tentCloth);
-      sub2.position.set(-r * 0.54, r * 0.24, r * 0.28);
-      sub2.castShadow = true;
-      g.add(sub2);
-
-      // Campfire stones + warm flickering point light
-      const fire = new THREE.Mesh(
-        new THREE.ConeGeometry(0.28, 0.5, 6),
-        new THREE.MeshStandardMaterial({ color: 0xf58e2e, emissive: 0xe65614, emissiveIntensity: 1.35 })
+      // Woven crimson & gold nomad welcome rug in front of Abraham's tent
+      const rug = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 0.05, 1.7),
+        new THREE.MeshStandardMaterial({ color: 0x8a2c22, roughness: 0.95 })
       );
-      fire.position.set(0, 0.35, r * 0.72);
+      rug.position.set(0, 0.04, 1.25);
+      rug.receiveShadow = true;
+      g.add(rug);
+      const rugTrim = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 0.06, 1.3),
+        new THREE.MeshStandardMaterial({ color: 0xd4a94e, roughness: 0.9 })
+      );
+      rugTrim.position.set(0, 0.045, 1.25);
+      g.add(rugTrim);
+
+      // Stone-ringed glowing hearth campfire
+      for (let s = 0; s < 7; s++) {
+        const a = (s / 7) * Math.PI * 2;
+        const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), mats.rock);
+        st.position.set(Math.cos(a) * 0.45, 0.12, 2.45 + Math.sin(a) * 0.45);
+        g.add(st);
+      }
+      const fire = new THREE.Mesh(
+        new THREE.ConeGeometry(0.28, 0.55, 6),
+        new THREE.MeshStandardMaterial({ color: 0xf58e2e, emissive: 0xe65614, emissiveIntensity: 1.4 })
+      );
+      fire.position.set(0, 0.35, 2.45);
       g.add(fire);
-      const fireLight = new THREE.PointLight(0xff9b42, 3.2, 12);
-      fireLight.position.set(0, 0.9, r * 0.72);
+      const fireLight = new THREE.PointLight(0xff9b42, 3.4, 14);
+      fireLight.position.set(0, 0.95, 2.45);
       g.add(fireLight);
-      addScannedProps(r * 0.65, r * 0.55);
+      addScannedProps(1.9, 1.6);
+    } else {
+      // Smaller Bedouin family tent
+      addBedouinTent(2.6, 2.0, 1.65, 0, 0, 0.15);
     }
+  } else if (kind === 'kraal') {
+    // Rustic thorn-and-timber Shepherd's Sheepfold enclosure!
+    const posts = 12;
+    const kr = r * 0.95;
+    for (let i = 0; i < posts; i++) {
+      if (i === 0) continue; // open shepherd gate
+      const a1 = (i / posts) * Math.PI * 2;
+      const a2 = ((i + 1) / posts) * Math.PI * 2;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.15, 6), mats.wood);
+      post.position.set(Math.cos(a1) * kr, 0.55, Math.sin(a1) * kr);
+      post.castShadow = true;
+      g.add(post);
+      if (i !== posts - 1) {
+        const mx = (Math.cos(a1) + Math.cos(a2)) * 0.5 * kr;
+        const mz = (Math.sin(a1) + Math.sin(a2)) * 0.5 * kr;
+        const segLen = Math.hypot(Math.cos(a2) - Math.cos(a1), Math.sin(a2) - Math.sin(a1)) * kr;
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, segLen, 5), mats.wood);
+        rail.position.set(mx, 0.72, mz);
+        rail.rotation.z = Math.PI / 2;
+        rail.rotation.y = -Math.atan2(Math.sin(a2) - Math.sin(a1), Math.cos(a2) - Math.cos(a1));
+        g.add(rail);
+      }
+    }
+    // Hay pile + water trough inside sheepfold
+    const hay = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 1), mats.wheatField);
+    hay.scale.set(1.2, 0.65, 1.0);
+    hay.position.set(-0.6, 0.35, -0.4);
+    g.add(hay);
+    const trough = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 0.45), mats.wood);
+    trough.position.set(0.7, 0.18, 0.4);
+    g.add(trough);
+  } else if (isNomadAge && (kind === 'lumber_camp' || kind === 'mining_camp' || kind === 'granary' || kind === 'market' || kind === 'barracks')) {
+    // ALL Age I Nomad camp structures are authentic open cloth shade-canopies & tents (NO brick village buildings!)
+    addBedouinTent(r * 1.45, r * 1.05, 1.9, 0, 0, 0);
+    addScannedProps(r * 0.58, r * 0.48);
+    if (kind === 'lumber_camp') {
+      for (let i = 0; i < 3; i++) {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.8, 7), mats.wood);
+        log.rotation.z = Math.PI / 2;
+        log.position.set(r * 0.72, 0.22 + (i === 2 ? 0.26 : 0), i === 2 ? 0 : (i - 0.5) * 0.36);
+        g.add(log);
+      }
+    } else if (kind === 'mining_camp') {
+      const ore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 1), mats.rock);
+      ore.position.set(r * 0.65, 0.3, 0.4);
+      g.add(ore);
+    } else if (kind === 'granary') {
+      for (const sx of [-0.6, 0.6]) {
+        const sack = new THREE.Mesh(new THREE.SphereGeometry(0.45, 9, 8), mats.wheatField);
+        sack.scale.set(0.9, 1.25, 0.9);
+        sack.position.set(sx, 0.48, 0.4);
+        g.add(sack);
+      }
+    }
+  } else if (kind === 'altar' && isNomadAge) {
+    // Authentic Biblical Altar of Unhewn Fieldstones (Genesis 12:7 / Exodus 20:25)!
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const rad = i < 6 ? 0.65 : 0.25;
+      const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 1), mats.rock);
+      st.scale.set(1.2, 0.68, 1.0);
+      st.position.set(Math.cos(a) * rad, i < 6 ? 0.3 : 0.72, Math.sin(a) * rad);
+      st.castShadow = true;
+      g.add(st);
+    }
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.38, 0.9, 7),
+      new THREE.MeshStandardMaterial({ color: 0xf79a34, emissive: 0xe65812, emissiveIntensity: 1.55 })
+    );
+    flame.position.y = 1.35;
+    g.add(flame);
+    const altarLight = new THREE.PointLight(0xffa445, 4.0, 15);
+    altarLight.position.y = 2.0;
+    g.add(altarLight);
   } else if (kind === 'town_center') {
     // Multi-tiered Near-Eastern Citadel & Courtyard
     const w = r * 1.48;

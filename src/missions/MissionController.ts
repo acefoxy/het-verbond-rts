@@ -979,19 +979,39 @@ function setupTemplateMission(engine: GameEngine, mission: MissionDefinition): v
   addCluster('metal', -20, 38, 4);
   addCluster('gold', -44, 4, 3);
 
-  // Player base & heroes
-  const baseKind = FACTIONS[mission.faction].nomadStart && mission.age === 1 ? 'tent_camp' : 'town_center';
-  engine.spawnBuilding(baseKind, 0, -34, 24, true);
-  engine.spawnBuilding(mission.age >= 3 ? 'temple' : mission.age === 2 ? 'tabernacle' : 'altar', 0, -26, 26, true);
-  engine.spawnBuilding('barracks', 0, -28, 16, true);
-  engine.spawnBuilding('house', 0, -40, 28, true);
+  // Player base & heroes — TRUE NOMADIC ENCAMPMENT for Abraham / Age I Nomad episodes (no brick village!)
+  const isNomadMission = FACTIONS[mission.faction].nomadStart && mission.age === 1;
+  if (isNomadMission) {
+    engine.spawnBuilding('tent_camp', 0, -34, 24, true);
+    engine.spawnBuilding('kraal', 0, -40, 29, true);
+    engine.spawnBuilding('altar', 0, -26, 26, true);
 
-  mission.heroes.forEach((hid, idx) => {
-    engine.spawnHero(hid, 0, -24 + idx * 4, 18);
-  });
-  for (let i = 0; i < 6; i++) engine.spawnUnit('worker', 0, -34 + i * 2, 18);
-  for (let i = 0; i < 5; i++) engine.spawnUnit('spearman', 0, -22 + i * 2, 14);
-  for (let i = 0; i < 3; i++) engine.spawnUnit('slinger', 0, -20 + i * 2.5, 11);
+    mission.heroes.forEach((hid, idx) => {
+      engine.spawnHero(hid, 0, -26 + idx * 4, 20);
+    });
+    // Shepherds, grazing sheep flocks, mobile packed tent caravan & Abraham's 318 trained servants!
+    for (let i = 0; i < 6; i++) engine.spawnUnit('worker', 0, -35 + i * 2, 18);
+    for (let i = 0; i < 5; i++) engine.spawnUnit('herd', 0, -39 + (i % 3) * 3.2, 24 + Math.floor(i / 3) * 3.2);
+    const mobileTent = engine.spawnUnit('caravan', 0, -28, 30);
+    mobileTent.packedBuildingKind = 'tent_camp'; // Ready to trek to a new oasis & pitch camp!
+    engine.spawnUnit('caravan', 0, -31, 31);
+    const guardUnit = mission.faction === 'midian' ? 'camel_raider' : 'trained_servant';
+    for (let i = 0; i < 5; i++) engine.spawnUnit(guardUnit, 0, -22 + i * 2.2, 15);
+    for (let i = 0; i < 3; i++) engine.spawnUnit('slinger', 0, -20 + i * 2.4, 12);
+    engine.notify('Nomadenkamp: geen stenen dorp, maar Bedoeïenententen, schapenkuddes en een karavaan met een inpakbare tent om te trekken!', 'good');
+  } else {
+    engine.spawnBuilding('town_center', 0, -34, 24, true);
+    engine.spawnBuilding(mission.age >= 3 ? 'temple' : mission.age === 2 ? 'tabernacle' : 'altar', 0, -26, 26, true);
+    engine.spawnBuilding('barracks', 0, -28, 16, true);
+    engine.spawnBuilding('house', 0, -40, 28, true);
+
+    mission.heroes.forEach((hid, idx) => {
+      engine.spawnHero(hid, 0, -24 + idx * 4, 18);
+    });
+    for (let i = 0; i < 6; i++) engine.spawnUnit('worker', 0, -34 + i * 2, 18);
+    for (let i = 0; i < 5; i++) engine.spawnUnit('spearman', 0, -22 + i * 2, 14);
+    for (let i = 0; i < 3; i++) engine.spawnUnit('slinger', 0, -20 + i * 2.5, 11);
+  }
 
   // Enemy camp
   const enemyTc = engine.spawnBuilding(mission.age >= 2 ? 'town_center' : 'tent_camp', 1, 34, -24, true);

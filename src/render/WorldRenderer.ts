@@ -504,13 +504,17 @@ export class WorldRenderer {
         const isCarrying = u.state === 'return' && u.carryAmount > 0;
 
         // Toggle worker tools & carried packs
+        const toolIdle = bodyAnim.getObjectByName('tool_idle');
         const toolWood = bodyAnim.getObjectByName('tool_wood');
         const toolMine = bodyAnim.getObjectByName('tool_mine');
         const toolBuild = bodyAnim.getObjectByName('tool_build');
         const node = u.targetNodeId ? this.engine.nodes.find((n) => n.id === u.targetNodeId) : null;
-        if (toolWood) toolWood.visible = isWorkingGather && (node?.type === 'wood' || node?.type === 'food');
-        if (toolMine) toolMine.visible = isWorkingGather && (node?.type === 'metal' || node?.type === 'gold' || node?.type === 'rubble');
+        const showWood = isWorkingGather && (node?.type === 'wood' || node?.type === 'food');
+        const showMine = isWorkingGather && (node?.type === 'metal' || node?.type === 'gold' || node?.type === 'rubble');
+        if (toolWood) toolWood.visible = showWood;
+        if (toolMine) toolMine.visible = showMine;
         if (toolBuild) toolBuild.visible = isWorkingBuild;
+        if (toolIdle) toolIdle.visible = !showWood && !showMine && !isWorkingBuild && !isCarrying;
 
         const cWood = bodyAnim.getObjectByName('carry_wood');
         const cMetal = bodyAnim.getObjectByName('carry_metal');

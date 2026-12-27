@@ -6,6 +6,52 @@ import { EntityUnit, FactionId } from '../data/types';
 import { modelRegistry } from './ModelRegistry';
 import { getPBRMaterials } from './TextureAtlas';
 
+// Cached organic sculpted Lathe geometries for smooth, natural human silhouettes!
+let _robeGeo: THREE.LatheGeometry | null = null;
+let _armorTorsoGeo: THREE.LatheGeometry | null = null;
+
+function getRobeGeometry(): THREE.LatheGeometry {
+  if (_robeGeo) return _robeGeo;
+  // Flowing Near-Eastern draped robe: flared hem -> cinched waist -> natural chest -> curved shoulders
+  const pts = [
+    new THREE.Vector2(0.01, 0.24),
+    new THREE.Vector2(0.36, 0.25),
+    new THREE.Vector2(0.32, 0.48),
+    new THREE.Vector2(0.24, 0.78),
+    new THREE.Vector2(0.21, 0.90), // cinched belted waist
+    new THREE.Vector2(0.27, 1.12), // chest
+    new THREE.Vector2(0.29, 1.24), // broad shoulders
+    new THREE.Vector2(0.14, 1.32), // collar slope
+    new THREE.Vector2(0.09, 1.34),
+  ];
+  _robeGeo = new THREE.LatheGeometry(pts, 18);
+  _robeGeo.computeVertexNormals();
+  return _robeGeo;
+}
+
+function getArmorTorsoGeometry(): THREE.LatheGeometry {
+  if (_armorTorsoGeo) return _armorTorsoGeo;
+  const pts = [
+    new THREE.Vector2(0.01, 0.56),
+    new THREE.Vector2(0.32, 0.58), // military pteruges skirt hem
+    new THREE.Vector2(0.25, 0.78),
+    new THREE.Vector2(0.22, 0.88), // waist
+    new THREE.Vector2(0.29, 1.12), // armored chest
+    new THREE.Vector2(0.31, 1.25), // shoulders
+    new THREE.Vector2(0.14, 1.33),
+    new THREE.Vector2(0.09, 1.35),
+  ];
+  _armorTorsoGeo = new THREE.LatheGeometry(pts, 18);
+  _armorTorsoGeo.computeVertexNormals();
+  return _armorTorsoGeo;
+}
+
+function hashId(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
 function createSpokedWheel(radius: number, woodMat: THREE.Material, metalMat: THREE.Material): THREE.Group {
   const w = new THREE.Group();
   const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.06, 7, 16), woodMat);
@@ -23,11 +69,82 @@ function createSpokedWheel(radius: number, woodMat: THREE.Material, metalMat: TH
   return w;
 }
 
+/** Flowing sculpted Near-Eastern keffiyeh / headscarf draping naturally over crown, back & shoulders */
+function createKeffiyeh(scale: number, clothMat: THREE.Material, cordMat: THREE.Material): THREE.Group {
+  const kf = new THREE.Group();
+  // Crown drape
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.245 * scale, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), clothMat);
+  crown.scale.set(0.96, 1.04, 1.02);
+  crown.position.y = 0.02 * scale;
+  crown.castShadow = true;
+  kf.add(crown);
+
+  // Braided agal headband
+  const agal = new THREE.Mesh(new THREE.TorusGeometry(0.215 * scale, 0.036 * scale, 8, 18), cordMat);
+  agal.rotation.x = Math.PI / 2;
+  agal.position.y = 0.11 * scale;
+  kf.add(agal);
+
+  // Draped back cloth mantle flowing gently onto shoulders
+  const backDrape = new THREE.Mesh(new THREE.CylinderGeometry(0.21 * scale, 0.28 * scale, 0.36 * scale, 12, 1, true, Math.PI * 0.55, Math.PI * 0.9), clothMat);
+  backDrape.position.set(0, -0.14 * scale, -0.02 * scale);
+  backDrape.castShadow = true;
+  kf.add(backDrape);
+
+  // Two side cloth falls framing the face
+  for (const sx of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.BoxGeometry(0.06 * scale, 0.32 * scale, 0.14 * scale), clothMat);
+    side.position.set(sx * 0.21 * scale, -0.12 * scale, 0.01 * scale);
+    side.rotation.z = sx * 0.14;
+    kf.add(side);
+  }
+  return kf;
+}
+
+/** Articulated natural human arm (sleeve + upper arm + bent elbow + forearm + hand) */
+function createHumanArm(
+  side: -1 | 1,
+  scale: number,
+  sleeveMat: THREE.Material,
+  skinMat: THREE.Material,
+  bracerMat?: THREE.Material
+): THREE.Group {
+  const arm = new THREE.Group();
+  // Rounded deltoid shoulder / sleeve cap
+  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.11 * scale, 10, 8), sleeveMat);
+  arm.add(shoulder);
+
+  // Draped short sleeve
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.095 * scale, 0.115 * scale, 0.24 * scale, 8), sleeveMat);
+  sleeve.position.set(side * 0.03 * scale, -0.12 * scale, 0.02 * scale);
+  sleeve.rotation.z = side * 0.12;
+  sleeve.castShadow = true;
+  arm.add(sleeve);
+
+  // Forearm gently angled forward from elbow
+  const forearm = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.068 * scale, 0.056 * scale, 0.28 * scale, 8),
+    bracerMat || skinMat
+  );
+  forearm.position.set(side * 0.05 * scale, -0.32 * scale, 0.09 * scale);
+  forearm.rotation.x = -0.38;
+  forearm.castShadow = true;
+  arm.add(forearm);
+
+  // Hand
+  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.068 * scale, 8, 8), skinMat);
+  hand.position.set(side * 0.05 * scale, -0.44 * scale, 0.15 * scale);
+  arm.add(hand);
+
+  return arm;
+}
+
 function buildHeadgear(
   factionId: FactionId,
   role: string,
   isHero: boolean,
   isProphet: boolean,
+  isElder: boolean,
   scale: number,
   armorMat: THREE.Material,
   goldMat: THREE.Material,
@@ -37,104 +154,70 @@ function buildHeadgear(
 ): THREE.Group {
   const hg = new THREE.Group();
 
-  if (isProphet) {
-    // Hooded prophet mantle + long white/grey beard
-    const hood = new THREE.Mesh(new THREE.SphereGeometry(0.26 * scale, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65), tunicMat);
-    hood.position.y = 0.04 * scale;
-    hg.add(hood);
+  if (isProphet || isElder) {
+    hg.add(createKeffiyeh(scale, tunicMat, isHero ? goldMat : hairMat));
+    // Sculpted flowing silver patriarch/prophet beard
     const beard = new THREE.Mesh(
-      new THREE.ConeGeometry(0.14 * scale, 0.34 * scale, 7),
-      new THREE.MeshStandardMaterial({ color: 0xd9d4c7, roughness: 0.9 })
+      new THREE.ConeGeometry(0.12 * scale, 0.26 * scale, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe2ddd2, roughness: 0.9 })
     );
     beard.rotation.x = Math.PI;
-    beard.position.set(0, -0.18 * scale, 0.18 * scale);
+    beard.position.set(0, -0.22 * scale, 0.16 * scale);
     hg.add(beard);
     return hg;
   }
 
-  // Beard / hair for Near-Eastern warriors & workers
-  const beard = new THREE.Mesh(new THREE.ConeGeometry(0.12 * scale, 0.2 * scale, 6), hairMat);
-  beard.rotation.x = Math.PI;
-  beard.position.set(0, -0.14 * scale, 0.17 * scale);
-  hg.add(beard);
-
   if (role === 'worker' || role === 'priest') {
-    // Woven linen keffiyeh / turban with braided headband
-    const wrap = new THREE.Mesh(new THREE.SphereGeometry(0.25 * scale, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), tunicMat);
-    wrap.position.y = 0.04 * scale;
-    hg.add(wrap);
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.22 * scale, 0.04 * scale, 6, 14), role === 'priest' ? goldMat : teamMat);
-    band.rotation.x = Math.PI / 2;
-    band.position.y = 0.1 * scale;
-    hg.add(band);
+    hg.add(createKeffiyeh(scale, tunicMat, role === 'priest' ? goldMat : hairMat));
     return hg;
   }
 
   if (isHero) {
-    // Royal golden diadem / crested helm
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.25 * scale, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), goldMat);
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.24 * scale, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), goldMat);
     helm.position.y = 0.04 * scale;
     hg.add(helm);
-    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08 * scale, 0.26 * scale, 0.42 * scale), teamMat);
-    crest.position.set(0, 0.26 * scale, -0.02 * scale);
+    const crest = new THREE.Mesh(new THREE.BoxGeometry(0.07 * scale, 0.24 * scale, 0.42 * scale), teamMat);
+    crest.position.set(0, 0.24 * scale, -0.02 * scale);
     hg.add(crest);
     return hg;
   }
 
   if (factionId === 'filistea') {
-    // Iconic Sea-Peoples feathered headdress!
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * scale, 0.25 * scale, 0.14 * scale, 10), armorMat);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.23 * scale, 0.24 * scale, 0.13 * scale, 12), armorMat);
     band.position.y = 0.12 * scale;
     hg.add(band);
     for (let i = -2; i <= 2; i++) {
-      const feather = new THREE.Mesh(new THREE.BoxGeometry(0.07 * scale, 0.34 * scale, 0.05 * scale), teamMat);
-      feather.position.set(i * 0.08 * scale, 0.32 * scale, 0);
+      const feather = new THREE.Mesh(new THREE.BoxGeometry(0.065 * scale, 0.34 * scale, 0.045 * scale), teamMat);
+      feather.position.set(i * 0.078 * scale, 0.32 * scale, 0);
       feather.rotation.z = -i * 0.1;
       hg.add(feather);
     }
   } else if (factionId === 'egypte') {
-    // Striped Nemes / Klaft headcloth
-    const cloth = new THREE.Mesh(new THREE.ConeGeometry(0.29 * scale, 0.38 * scale, 6), teamMat);
-    cloth.position.y = 0.08 * scale;
-    hg.add(cloth);
-    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.22 * scale, 0.035 * scale, 6, 12), goldMat);
-    brow.rotation.x = Math.PI / 2;
-    brow.position.y = 0.1 * scale;
-    hg.add(brow);
+    hg.add(createKeffiyeh(scale, teamMat, goldMat));
   } else if (factionId === 'assyrie' || factionId === 'babel') {
-    // Pointed conical Mesopotamian iron helmet with spike
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.26 * scale, 0.46 * scale, 10), armorMat);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.245 * scale, 0.45 * scale, 12), armorMat);
     cone.position.y = 0.24 * scale;
     hg.add(cone);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24 * scale, 0.03 * scale, 6, 12), goldMat);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.23 * scale, 0.03 * scale, 6, 14), goldMat);
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.05 * scale;
+    rim.position.y = 0.06 * scale;
     hg.add(rim);
   } else if (factionId === 'perzie') {
-    // Tall fluted Persian Tiara / Kidaris
-    const tiara = new THREE.Mesh(new THREE.CylinderGeometry(0.25 * scale, 0.22 * scale, 0.34 * scale, 10), teamMat);
+    const tiara = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * scale, 0.21 * scale, 0.34 * scale, 12), teamMat);
     tiara.position.y = 0.22 * scale;
     hg.add(tiara);
-    const goldBand = new THREE.Mesh(new THREE.TorusGeometry(0.23 * scale, 0.035 * scale, 6, 12), goldMat);
+    const goldBand = new THREE.Mesh(new THREE.TorusGeometry(0.22 * scale, 0.032 * scale, 6, 14), goldMat);
     goldBand.rotation.x = Math.PI / 2;
     goldBand.position.y = 0.1 * scale;
     hg.add(goldBand);
   } else if (factionId === 'midian') {
-    // Flowing desert keffiyeh
-    const kef = new THREE.Mesh(new THREE.SphereGeometry(0.26 * scale, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65), tunicMat);
-    kef.position.y = 0.04 * scale;
-    hg.add(kef);
-    const agal = new THREE.Mesh(new THREE.TorusGeometry(0.22 * scale, 0.045 * scale, 6, 12), hairMat);
-    agal.rotation.x = Math.PI / 2;
-    agal.position.y = 0.14 * scale;
-    hg.add(agal);
+    hg.add(createKeffiyeh(scale, tunicMat, hairMat));
   } else {
-    // Judean / Israelite / Aramean bronze/iron dome helmet with crest
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.25 * scale, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), armorMat);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.24 * scale, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), armorMat);
     dome.position.y = 0.05 * scale;
     hg.add(dome);
-    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.06 * scale, 0.15 * scale, 0.34 * scale), teamMat);
-    ridge.position.y = 0.24 * scale;
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.055 * scale, 0.14 * scale, 0.34 * scale), teamMat);
+    ridge.position.y = 0.23 * scale;
     hg.add(ridge);
   }
 
@@ -147,32 +230,32 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
   const hDef = u.isHero && u.heroId ? HEROES[u.heroId] : null;
   const uDef = hDef ? null : UNITS[u.defId];
   const g = new THREE.Group();
+  const variant = hashId(u.id);
 
-  const teamMat = new THREE.MeshStandardMaterial({ color: fDef.teamColorNum, roughness: 0.6 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99468, roughness: 0.78 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x2b1d14, roughness: 0.9 });
+  const teamMat = new THREE.MeshStandardMaterial({ color: fDef.teamColorNum, roughness: 0.62 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99468, roughness: 0.76 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x291a11, roughness: 0.9 });
   const armorMat = hasIron ? mats.scaleArmorIron : mats.scaleArmorBronze;
   const bladeMat = hasIron ? mats.iron : mats.bronze;
   const shieldMat = new THREE.MeshStandardMaterial({
     map: mats.shieldEmblem,
     color: fDef.teamColorNum,
-    roughness: 0.45,
-    metalness: 0.35,
+    roughness: 0.42,
+    metalness: 0.38,
   });
 
-  const scale = u.isHero ? 1.32 : uDef?.isChampion ? 1.58 : 1.0;
+  const scale = u.isHero ? 1.3 : uDef?.isChampion ? 1.56 : 1.0;
 
   // Ground contact shadow disc
   const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.65 * scale, 16),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3 })
+    new THREE.CircleGeometry(0.64 * scale, 18),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32 })
   );
   shadowDisc.rotation.x = -Math.PI / 2;
   shadowDisc.position.y = 0.04;
   g.add(shadowDisc);
 
   if (uDef?.role === 'relic') {
-    // 3D Ark of the Covenant: gilded chest, twin cherubim wings, carrying poles & aura
     const chest = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.72, 1.55), mats.goldTrim);
     chest.position.y = 0.85;
     chest.castShadow = true;
@@ -200,19 +283,33 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
     aura.position.y = 0.12;
     g.add(aura);
   } else if (uDef?.role === 'herd') {
-    const woolMat = new THREE.MeshStandardMaterial({ color: 0xede5d2, roughness: 0.95 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.55, 6, 8), woolMat);
-    body.rotation.x = Math.PI / 2;
-    body.position.y = 0.52;
-    body.castShadow = true;
-    g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), hairMat);
-    head.position.set(0, 0.68, 0.55);
-    g.add(head);
-    for (const [lx, lz] of [[-0.18, -0.25], [0.18, -0.25], [-0.18, 0.25], [0.18, 0.25]]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.44, 6), hairMat);
-      leg.position.set(lx, 0.22, lz);
-      g.add(leg);
+    // Detailed woolly sheep/goat flock (cluster of 2 sheep per herd unit so herds feel lush!)
+    const woolMat = new THREE.MeshStandardMaterial({ color: variant % 2 === 0 ? 0xefe7d6 : 0xd6c7ae, roughness: 0.95 });
+    for (const [ox, oz, rot] of [[0, 0, 0], [0.62, -0.45, 0.35]] as const) {
+      const sheep = new THREE.Group();
+      sheep.position.set(ox, 0, oz);
+      sheep.rotation.y = rot;
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.48, 7, 10), woolMat);
+      body.rotation.x = Math.PI / 2;
+      body.position.y = 0.46;
+      body.castShadow = true;
+      sheep.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), hairMat);
+      head.scale.set(0.85, 0.95, 1.25);
+      head.position.set(0, 0.6, 0.46);
+      sheep.add(head);
+      for (const sx of [-0.15, 0.15]) {
+        const ear = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.05), hairMat);
+        ear.position.set(sx, 0.66, 0.42);
+        ear.rotation.z = sx > 0 ? -0.4 : 0.4;
+        sheep.add(ear);
+      }
+      for (const [lx, lz] of [[-0.14, -0.22], [0.14, -0.22], [-0.14, 0.22], [0.14, 0.22]]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.4, 6), hairMat);
+        leg.position.set(lx, 0.2, lz);
+        sheep.add(leg);
+      }
+      g.add(sheep);
     }
   } else if (uDef?.role === 'siege') {
     const isTower = uDef.weaponType === 'tower';
@@ -255,7 +352,6 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
     bodyGroup.name = 'bodyAnim';
     const zOff = isChariot ? 0.7 : 0;
 
-    // Sculpted horse / camel body + saddle blanket + mane + tail + ears
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.15, 7, 10), animalMat);
     torso.rotation.x = Math.PI / 2;
     torso.position.set(0, 1.08, zOff);
@@ -282,7 +378,6 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
     head.rotation.x = 0.2;
     bodyGroup.add(head);
 
-    // Mane & tail
     if (!isCamel) {
       const mane = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.65, 0.16), hairMat);
       mane.position.set(0, 1.66, zOff + 0.55);
@@ -302,13 +397,12 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
     }
 
     if (isChariot) {
-      // Ornate wicker/bronze chariot cab + spoked wheels + draft pole
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.8, 6), mats.wood);
       pole.rotation.x = Math.PI / 2;
       pole.position.set(0, 0.75, -0.2);
       bodyGroup.add(pole);
 
-      const cab = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.68, 0.92, 10, 1, false, -Math.PI * 0.65, Math.PI * 1.3), mats.wood);
+      const cab = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.68, 0.92, 12, 1, false, -Math.PI * 0.65, Math.PI * 1.3), mats.wood);
       cab.position.set(0, 0.98, -1.15);
       cab.castShadow = true;
       bodyGroup.add(cab);
@@ -325,11 +419,11 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
       }
     }
 
-    // Detailed Rider with armor, headgear & weapon
     const riderZ = isChariot ? -1.12 : 0;
     const riderY = isChariot ? 1.55 : isCamel ? 1.82 : 1.65;
-    const rTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.28, 0.78, 8), armorMat);
-    rTorso.position.set(0, riderY, riderZ);
+    const rTorso = new THREE.Mesh(getArmorTorsoGeometry(), armorMat);
+    rTorso.scale.setScalar(0.88);
+    rTorso.position.set(0, riderY - 0.82, riderZ);
     rTorso.castShadow = true;
     bodyGroup.add(rTorso);
 
@@ -338,15 +432,16 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
     rCape.rotation.x = 0.25;
     bodyGroup.add(rCape);
 
-    const rHead = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), skinMat);
-    rHead.position.set(0, riderY + 0.56, riderZ);
+    const rHead = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), mats.faceBearded);
+    rHead.rotation.y = -Math.PI / 2;
+    rHead.scale.set(0.92, 1.08, 0.96);
+    rHead.position.set(0, riderY + 0.55, riderZ);
     bodyGroup.add(rHead);
 
-    const rHg = buildHeadgear(factionId, uDef.role, false, false, 0.92, armorMat, mats.goldTrim, mats.linenTunic, teamMat, hairMat);
-    rHg.position.set(0, riderY + 0.56, riderZ);
+    const rHg = buildHeadgear(factionId, uDef.role, false, false, false, 0.9, armorMat, mats.goldTrim, mats.linenTunic, teamMat, hairMat);
+    rHg.position.set(0, riderY + 0.55, riderZ);
     bodyGroup.add(rHg);
 
-    // Lance or Bow
     const lance = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.6, 6), mats.wood);
     lance.position.set(0.32, riderY + 0.45, riderZ + 0.3);
     lance.rotation.x = 0.45;
@@ -355,226 +450,270 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
     g.add(bodyGroup);
   } else {
     // =========================================================================
-    // DETAILED ANATOMICAL HUMANOID MINIATURE (Soldier / Worker / Priest / Hero)
+    // SCULPTED ORGANIC HUMANOID MINIATURE (Villagers, Shepherds, Soldiers, Heroes)
     // =========================================================================
     const bodyGroup = new THREE.Group();
     bodyGroup.name = 'bodyAnim';
     const isWorker = uDef?.role === 'worker';
     const isProphet = hDef?.category === 'profeet' || uDef?.role === 'priest';
+    const isElder = hDef?.category === 'aartsvader' || hDef?.id === 'mozes' || isProphet;
 
-    // Articulated Legs with Leather Boots & Bronze Greaves
-    for (const [sx, name] of [[-0.14, 'legL'], [0.14, 'legR']] as const) {
+    // Pick 1 of 4 rich woven Near-Eastern villager dye palettes so villagers look like a living clan!
+    const villagerRobeMat = mats.villagerRobes[variant % mats.villagerRobes.length];
+    const robeMat = isWorker ? villagerRobeMat : isProphet ? mats.linenTunic : armorMat;
+
+    // 1. Articulated Legs + Sandals / Boots peeking cleanly below the draped robe
+    for (const [sx, name] of [[-0.13, 'legL'], [0.13, 'legR']] as const) {
       const legGrp = new THREE.Group();
       legGrp.name = name;
-      legGrp.position.set(sx * scale, 0.52 * scale, 0);
+      legGrp.position.set(sx * scale, 0.5 * scale, 0);
 
-      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.095 * scale, 0.08 * scale, 0.34 * scale, 7), skinMat);
-      thigh.position.y = -0.15 * scale;
-      legGrp.add(thigh);
-
-      const boot = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.085 * scale, 0.095 * scale, 0.26 * scale, 7),
-        isWorker || isProphet ? mats.leather : armorMat
+      const calf = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08 * scale, 0.068 * scale, 0.4 * scale, 8),
+        isWorker || isProphet ? skinMat : armorMat
       );
-      boot.position.y = -0.39 * scale;
-      legGrp.add(boot);
+      calf.position.y = -0.22 * scale;
+      legGrp.add(calf);
 
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14 * scale, 0.08 * scale, 0.22 * scale), mats.leather);
-      foot.position.set(0, -0.49 * scale, 0.05 * scale);
-      legGrp.add(foot);
+      const sandal = new THREE.Mesh(new THREE.BoxGeometry(0.14 * scale, 0.075 * scale, 0.24 * scale), mats.leather);
+      sandal.position.set(0, -0.45 * scale, 0.05 * scale);
+      legGrp.add(sandal);
 
       bodyGroup.add(legGrp);
     }
 
-    // Pleated Tunic Skirt + Upper Torso + Leather Belt with Gold Buckle
-    const skirt = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24 * scale, 0.34 * scale, 0.42 * scale, 10),
-      isWorker || isProphet ? mats.linenTunic : teamMat
-    );
-    skirt.position.y = 0.68 * scale;
-    skirt.castShadow = true;
-    bodyGroup.add(skirt);
+    // 2. Organic Lathe-Sculpted Draped Robe OR Armored Cuirass + Military Skirt
+    if (isWorker || isProphet || isElder) {
+      const robe = new THREE.Mesh(getRobeGeometry(), robeMat);
+      robe.scale.setScalar(scale);
+      robe.castShadow = true;
+      robe.receiveShadow = true;
+      bodyGroup.add(robe);
 
-    const torso = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.27 * scale, 0.23 * scale, 0.48 * scale, 10),
-      isWorker ? mats.linenTunic : isProphet ? teamMat : armorMat
-    );
-    torso.position.y = 1.06 * scale;
-    torso.castShadow = true;
-    bodyGroup.add(torso);
+      // Diagonal woven wool shepherd's shawl / sash draped across chest & shoulder!
+      const sash = new THREE.Mesh(
+        new THREE.TorusGeometry(0.24 * scale, 0.055 * scale, 8, 16),
+        isWorker ? teamMat : mats.goldTrim
+      );
+      sash.position.set(0, 1.07 * scale, 0.01 * scale);
+      sash.rotation.set(Math.PI * 0.42, 0.45, 0.4);
+      sash.castShadow = true;
+      bodyGroup.add(sash);
 
-    // Belt + Golden Buckle
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.255 * scale, 0.255 * scale, 0.09 * scale, 10), mats.leather);
-    belt.position.y = 0.86 * scale;
-    bodyGroup.add(belt);
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.11 * scale, 0.09 * scale, 0.06 * scale), mats.goldTrim);
-    buckle.position.set(0, 0.86 * scale, 0.24 * scale);
-    bodyGroup.add(buckle);
+      // Leather water-flask / pouch slung at the hip on villagers
+      if (isWorker) {
+        const flask = new THREE.Mesh(new THREE.SphereGeometry(0.095 * scale, 8, 8), mats.leather);
+        flask.scale.set(0.85, 1.15, 0.65);
+        flask.position.set(-0.24 * scale, 0.82 * scale, 0.08 * scale);
+        bodyGroup.add(flask);
+      }
+    } else {
+      // Military pleated tunic under-skirt + sculpted scale armor torso
+      const underSkirt = new THREE.Mesh(getRobeGeometry(), teamMat);
+      underSkirt.scale.set(0.96 * scale, 0.82 * scale, 0.96 * scale);
+      underSkirt.position.y = 0.06 * scale;
+      underSkirt.castShadow = true;
+      bodyGroup.add(underSkirt);
 
-    // Sculpted Shoulder Pauldrons for soldiers & heroes
-    if (!isWorker && !isProphet) {
+      const cuirass = new THREE.Mesh(getArmorTorsoGeometry(), armorMat);
+      cuirass.scale.setScalar(scale);
+      cuirass.castShadow = true;
+      cuirass.receiveShadow = true;
+      bodyGroup.add(cuirass);
+
       for (const sx of [-0.31, 0.31]) {
-        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.14 * scale, 8, 6), u.isHero ? mats.goldTrim : armorMat);
-        pauldron.scale.set(1.1, 0.78, 1.05);
+        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.145 * scale, 10, 8), u.isHero ? mats.goldTrim : armorMat);
+        pauldron.scale.set(1.12, 0.78, 1.05);
         pauldron.position.set(sx * scale, 1.24 * scale, 0);
         bodyGroup.add(pauldron);
       }
     }
 
-    // Flowing Faction Cloak for Heroes, Prophets & Elite Infantry
+    // Woven/Leather Belt + Buckle
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.23 * scale, 0.235 * scale, 0.085 * scale, 14), mats.leather);
+    belt.position.y = 0.89 * scale;
+    bodyGroup.add(belt);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.1 * scale, 0.09 * scale, 0.055 * scale), mats.goldTrim);
+    buckle.position.set(0, 0.89 * scale, 0.22 * scale);
+    bodyGroup.add(buckle);
+
+    // Flowing Mantle / Cloak for Heroes, Prophets & Elite Guards
     if (u.isHero || isProphet || uDef?.isChampion || uDef?.id === 'temple_guard' || uDef?.id === 'immortal') {
-      const cape = new THREE.Mesh(new THREE.BoxGeometry(0.56 * scale, 0.95 * scale, 0.07), isProphet ? mats.linenTunic : teamMat);
-      cape.position.set(0, 0.88 * scale, -0.29 * scale);
-      cape.rotation.x = 0.16;
+      const cape = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22 * scale, 0.36 * scale, 0.96 * scale, 10, 1, true, Math.PI * 0.62, Math.PI * 0.76),
+        isProphet ? villagerRobeMat : teamMat
+      );
+      cape.position.set(0, 0.82 * scale, -0.05 * scale);
       cape.castShadow = true;
       bodyGroup.add(cape);
     }
 
-    // Detailed Head + Eyes + Historical Headgear
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22 * scale, 12, 10), skinMat);
-    head.position.y = 1.48 * scale;
+    // 3. Sculpted Neck + Oval Head with Painted Expressive Face!
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * scale, 0.095 * scale, 0.14 * scale, 10), skinMat);
+    neck.position.y = 1.36 * scale;
+    bodyGroup.add(neck);
+
+    const faceMat = isElder
+      ? mats.faceElder
+      : isWorker && variant % 3 === 0
+      ? mats.faceClean
+      : mats.faceBearded;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.215 * scale, 16, 14), faceMat);
+    head.rotation.y = -Math.PI / 2; // Aligns painted face (u = 0.5) squarely forward (+Z)!
+    head.scale.set(0.92, 1.08, 0.96);
+    head.position.y = 1.54 * scale;
     head.castShadow = true;
     bodyGroup.add(head);
 
+    const headClothMat = isWorker ? mats.linenTunic : mats.linenTunic;
     const headgear = buildHeadgear(
       factionId,
       uDef?.role || 'infantry',
       Boolean(u.isHero),
       isProphet,
+      isElder,
       scale,
       armorMat,
       mats.goldTrim,
-      mats.linenTunic,
+      headClothMat,
       teamMat,
       hairMat
     );
-    headgear.position.y = 1.48 * scale;
+    headgear.position.y = 1.55 * scale;
     bodyGroup.add(headgear);
 
-    // Articulated Left Arm + Embossed Shield
-    const armL = new THREE.Group();
+    // 4. Articulated Left Arm + Shield
+    const sleeveMat = isWorker ? villagerRobeMat : isProphet ? mats.linenTunic : teamMat;
+    const armL = createHumanArm(-1, scale, sleeveMat, skinMat, isWorker || isProphet ? undefined : armorMat);
     armL.name = 'armL';
-    armL.position.set(-0.32 * scale, 1.2 * scale, 0);
-    const armLUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.075 * scale, 0.065 * scale, 0.48 * scale, 7), skinMat);
-    armLUpper.position.y = -0.22 * scale;
-    armL.add(armLUpper);
+    armL.position.set(-0.29 * scale, 1.22 * scale, 0);
 
     const wType = hDef ? hDef.weaponType : uDef?.weaponType || 'none';
     if (wType === 'spear' || wType === 'sword') {
       const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.38 * scale, 0.38 * scale, 0.07, 16), shieldMat);
       shield.rotation.z = Math.PI / 2;
-      shield.position.set(-0.12 * scale, -0.28 * scale, 0.2 * scale);
+      shield.position.set(-0.14 * scale, -0.3 * scale, 0.22 * scale);
       shield.castShadow = true;
       armL.add(shield);
       const boss = new THREE.Mesh(new THREE.SphereGeometry(0.11 * scale, 8, 8), mats.goldTrim);
-      boss.position.set(-0.16 * scale, -0.28 * scale, 0.2 * scale);
+      boss.position.set(-0.18 * scale, -0.3 * scale, 0.22 * scale);
       armL.add(boss);
     }
     bodyGroup.add(armL);
 
-    // Articulated Right Arm + Detailed Weapons / Worker Tools
-    const armR = new THREE.Group();
+    // 5. Articulated Right Arm + Tools / Shepherd's Crook / Weapons
+    const armR = createHumanArm(1, scale, sleeveMat, skinMat, isWorker || isProphet ? undefined : armorMat);
     armR.name = 'armR';
-    armR.position.set(0.32 * scale, 1.2 * scale, 0);
-    const armRUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.075 * scale, 0.065 * scale, 0.48 * scale, 7), skinMat);
-    armRUpper.position.y = -0.22 * scale;
-    armR.add(armRUpper);
+    armR.position.set(0.29 * scale, 1.22 * scale, 0);
 
     if (isWorker) {
-      // Axe, Pickaxe & Hammer tools
+      // Shepherd's crook / walking staff (subtle, looks great when idle/walking!)
+      const crook = new THREE.Group();
+      crook.name = 'tool_idle';
+      const cShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 1.75, 6), mats.wood);
+      cShaft.position.set(0.06, -0.05, 0.16);
+      crook.add(cShaft);
+      const cHook = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.026, 6, 10, Math.PI * 1.1), mats.wood);
+      cHook.position.set(0.06, 0.82, 0.25);
+      cHook.rotation.y = Math.PI / 2;
+      crook.add(cHook);
+      armR.add(crook);
+
+      // Axe
       const axe = new THREE.Group();
       axe.name = 'tool_wood';
       axe.visible = false;
       const axeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.95, 6), mats.wood);
       axeHandle.rotation.x = Math.PI / 2;
-      axeHandle.position.set(0, -0.4, 0.42);
+      axeHandle.position.set(0.05, -0.44, 0.5);
       axe.add(axeHandle);
       const axeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.24), bladeMat);
-      axeBlade.position.set(0, -0.4, 0.8);
+      axeBlade.position.set(0.05, -0.44, 0.88);
       axe.add(axeBlade);
       armR.add(axe);
 
+      // Pickaxe
       const pick = new THREE.Group();
       pick.name = 'tool_mine';
       pick.visible = false;
       const pickHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.95, 6), mats.wood);
       pickHandle.rotation.x = Math.PI / 2;
-      pickHandle.position.set(0, -0.4, 0.42);
+      pickHandle.position.set(0.05, -0.44, 0.5);
       pick.add(pickHandle);
       const pickHead = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.58, 0.1), bladeMat);
-      pickHead.position.set(0, -0.4, 0.82);
+      pickHead.position.set(0.05, -0.44, 0.9);
       pick.add(pickHead);
       armR.add(pick);
 
+      // Hammer
       const hammer = new THREE.Group();
       hammer.name = 'tool_build';
       hammer.visible = false;
       const hamHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.78, 6), mats.wood);
       hamHandle.rotation.x = Math.PI / 2;
-      hamHandle.position.set(0, -0.4, 0.34);
+      hamHandle.position.set(0.05, -0.44, 0.42);
       hammer.add(hamHandle);
       const hamHead = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.16), bladeMat);
-      hamHead.position.set(0, -0.4, 0.66);
+      hamHead.position.set(0.05, -0.44, 0.74);
       hammer.add(hamHead);
       armR.add(hammer);
 
       // Carried resource bundles
-      const carryWood = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.82, 7), mats.wood);
+      const carryWood = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.82, 8), mats.wood);
       carryWood.name = 'carry_wood';
       carryWood.rotation.z = Math.PI / 2;
-      carryWood.position.set(0, 0.98, 0.44);
+      carryWood.position.set(0, 0.98, 0.46);
       carryWood.visible = false;
       bodyGroup.add(carryWood);
 
       const carryMetal = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), mats.rock);
       carryMetal.name = 'carry_metal';
-      carryMetal.position.set(0, 0.98, 0.44);
+      carryMetal.position.set(0, 0.98, 0.46);
       carryMetal.visible = false;
       bodyGroup.add(carryMetal);
 
       const carryGold = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), mats.goldOre);
       carryGold.name = 'carry_gold';
-      carryGold.position.set(0, 0.98, 0.44);
+      carryGold.position.set(0, 0.98, 0.46);
       carryGold.visible = false;
       bodyGroup.add(carryGold);
 
       const carryFood = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.36), mats.wheatField);
       carryFood.name = 'carry_food';
-      carryFood.position.set(0, 0.98, 0.44);
+      carryFood.position.set(0, 0.98, 0.46);
       carryFood.visible = false;
       bodyGroup.add(carryFood);
     } else if (wType === 'spear' || wType === 'staff') {
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.038 * scale, 0.042 * scale, 2.5 * scale, 7), mats.wood);
-      shaft.position.set(0.06 * scale, 0.1 * scale, 0.18 * scale);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.036 * scale, 0.04 * scale, 2.5 * scale, 7), mats.wood);
+      shaft.position.set(0.06 * scale, 0.08 * scale, 0.2 * scale);
       armR.add(shaft);
       if (wType === 'spear') {
         const tip = new THREE.Mesh(new THREE.ConeGeometry(0.095 * scale, 0.4 * scale, 6), bladeMat);
-        tip.position.set(0.06 * scale, 1.42 * scale, 0.18 * scale);
+        tip.position.set(0.06 * scale, 1.4 * scale, 0.2 * scale);
         armR.add(tip);
         const tassel = new THREE.Mesh(new THREE.CylinderGeometry(0.07 * scale, 0.04 * scale, 0.18 * scale, 6), teamMat);
-        tassel.position.set(0.06 * scale, 1.18 * scale, 0.18 * scale);
+        tassel.position.set(0.06 * scale, 1.16 * scale, 0.2 * scale);
         armR.add(tassel);
       } else {
-        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.1 * scale, 8, 8), mats.goldTrim);
-        finial.position.set(0.06 * scale, 1.35 * scale, 0.18 * scale);
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.095 * scale, 8, 8), mats.goldTrim);
+        finial.position.set(0.06 * scale, 1.33 * scale, 0.2 * scale);
         armR.add(finial);
       }
     } else if (wType === 'sword') {
       const hilt = new THREE.Mesh(new THREE.BoxGeometry(0.28 * scale, 0.06 * scale, 0.08 * scale), mats.goldTrim);
-      hilt.position.set(0.04 * scale, -0.4 * scale, 0.16 * scale);
+      hilt.position.set(0.05 * scale, -0.44 * scale, 0.2 * scale);
       armR.add(hilt);
       const blade = new THREE.Mesh(new THREE.BoxGeometry(0.075 * scale, 0.98 * scale, 0.14 * scale), bladeMat);
-      blade.position.set(0.04 * scale, -0.05 * scale, 0.44 * scale);
+      blade.position.set(0.05 * scale, -0.08 * scale, 0.48 * scale);
       blade.rotation.x = 0.65;
       armR.add(blade);
     } else if (wType === 'bow') {
       const bow = new THREE.Mesh(new THREE.TorusGeometry(0.54 * scale, 0.048 * scale, 6, 14, Math.PI), mats.wood);
-      bow.position.set(0.04 * scale, -0.15 * scale, 0.36 * scale);
+      bow.position.set(0.05 * scale, -0.18 * scale, 0.38 * scale);
       bow.rotation.y = Math.PI / 2;
       armR.add(bow);
-      // Quiver of arrows on back
       const quiver = new THREE.Mesh(new THREE.CylinderGeometry(0.09 * scale, 0.07 * scale, 0.62 * scale, 7), mats.leather);
-      quiver.position.set(-0.12 * scale, 1.08 * scale, -0.26 * scale);
+      quiver.position.set(-0.14 * scale, 1.08 * scale, -0.26 * scale);
       quiver.rotation.z = 0.3;
       bodyGroup.add(quiver);
     }
@@ -611,7 +750,7 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
     new THREE.MeshBasicMaterial({ color: 0x1a120b, side: THREE.DoubleSide })
   );
   hpBg.name = 'hpBar';
-  hpBg.position.y = 2.45 * scale;
+  hpBg.position.y = 2.48 * scale;
   hpBg.visible = false;
   const hpFill = new THREE.Mesh(
     new THREE.PlaneGeometry(1.1 * scale, 0.1),
@@ -628,7 +767,7 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
     new THREE.MeshBasicMaterial({ color: 0x5bc8f5 })
   );
   thirst.name = 'thirstIcon';
-  thirst.position.y = 2.75 * scale;
+  thirst.position.y = 2.78 * scale;
   thirst.visible = false;
   g.add(thirst);
 
