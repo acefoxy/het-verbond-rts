@@ -3,14 +3,37 @@ import { FACTIONS } from '../data/factions';
 import { BUILDINGS } from '../data/unitsAndBuildings';
 import { BuildingKind, FactionId } from '../data/types';
 import { ATMOSPHERE_UNIFORMS, getGlowingWindowMaterial } from './AtmosphereController';
+import { mergeStaticGroupByMaterial } from './MeshOptimizer';
 import { modelRegistry } from './ModelRegistry';
 import { getPBRMaterials } from './TextureAtlas';
+
+interface CachedBuildingMaterials {
+  baseStone: THREE.MeshStandardMaterial;
+  upperPlaster: THREE.MeshStandardMaterial;
+  roofMat: THREE.MeshStandardMaterial;
+  accentMat: THREE.MeshStandardMaterial;
+  bannerMat: THREE.MeshStandardMaterial;
+}
+
+const _bldgMatCache = new Map<string, CachedBuildingMaterials>();
+const _bldgBlueprintCache = new Map<string, THREE.Group>();
+let _darkOpeningMat: THREE.MeshStandardMaterial | null = null;
+let _scaffoldPoleMat: THREE.MeshStandardMaterial | null = null;
+let _scaffoldGlowMat: THREE.MeshBasicMaterial | null = null;
+let _selRingMat: THREE.MeshBasicMaterial | null = null;
+
+const BUILDING_DYNAMIC_NAMES = new Set(['selRing', 'buildRing', 'bannerFlag', 'hearthFlame', 'hearthSmoke']);
+
+export function clearBuildingBlueprintCache(): void {
+  _bldgBlueprintCache.clear();
+}
 
 /**
  * Injects baked vertical ground-contact ambient occlusion & storm wetness into stone/plaster walls
  * so every fortress, tower, and house feels anchored in the earth (matches Panel 5!).
  */
 function applyMasonryGroundAO(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  mat.customProgramCacheKey = () => 'masonry_ground_ao_v1';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWetness = ATMOSPHERE_UNIFORMS.uWetness;
     shader.vertexShader = shader.vertexShader
@@ -43,6 +66,8 @@ function createWavingBannerMat(colorHex: number): THREE.MeshStandardMaterial {
     roughness: 0.72,
     side: THREE.DoubleSide,
   });
+  mat.customProgramCacheKey = () => 'waving_banner_v1';
+  mat.userData.sharedAsset = true;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = ATMOSPHERE_UNIFORMS.uTime;
     shader.vertexShader = shader.vertexShader
@@ -79,7 +104,67 @@ function tryCreateGlbBuilding(
  * - Waving faction cloth banners & Poly Haven photoscanned props (crates, barrels, amphorae, lanterns, fire pits!)
  * - Authentic Age I Bedouin nomad camps (goat-hair tents, sheepfolds, unhewn stone altars)
  */
+function getBuildingMatBundle(factionId: FactionId, age: number): CachedBuildingMaterials {
+  const key = `${factionId}|${age === 1 ? 1 : 2}`;
+  const cached = _bldgMatCache.get(key);
+  if (cached) return cached;
+
+  const mats = getPBRMaterials();
+  const fDef = FACTIONS[factionId];
+  const arch = fDef.architecture;
+
+  const baseStone = applyMasonryGroundAO((age === 1 ? mats.mudbrick : mats.limestone).clone());
+  baseStone.color.setHex(arch.wallColor);
+  baseStone.userData.sharedAsset = true;
+
+  const upperPlaster = applyMasonryGroundAO(mats.plaster.clone());
+  upperPlaster.color.setHex(arch.wallColor).lerp(new THREE.Color(0xf4e8d2), 0.35);
+  upperPlaster.userData.sharedAsset = true;
+
+  const roofMat = mats.roofTile.clone();
+  roofMat.color.setHex(arch.roofColor);
+  roofMat.userData.sharedAsset = true;
+
+  const accentMat = mats.goldTrim.clone();
+  accentMat.color.setHex(arch.accentColor);
+  accentMat.userData.sharedAsset = true;
+
+  const bannerMat = createWavingBannerMat(fDef.teamColorNum);
+
+  const bundle: CachedBuildingMaterials = { baseStone, upperPlaster, roofMat, accentMat, bannerMat };
+  _bldgMatCache.set(key, bundle);
+  return bundle;
+}
+
+function cloneBuildingBlueprint(bp: THREE.Group): THREE.Group {
+  const clone = bp.clone(true);
+  // Give each unfinished building its own lightweight buildRing material so pulse opacity animates independently
+  const br = clone.getObjectByName('buildRing') as THREE.Mesh | undefined;
+  if (br && br.material) {
+    br.material = (br.material as THREE.Material).clone();
+    br.userData.sharedAsset = false;
+  }
+  return clone;
+}
+
 export function createDetailedBuilding(
+  kind: BuildingKind,
+  factionId: FactionId,
+  age: number,
+  completed: boolean
+): THREE.Group {
+  const bpKey = `${kind}|${factionId}|${age}|${completed ? 1 : 0}`;
+  const cached = _bldgBlueprintCache.get(bpKey);
+  if (cached) {
+    return cloneBuildingBlueprint(cached);
+  }
+  const built = buildDetailedBuildingUncached(kind, factionId, age, completed);
+  mergeStaticGroupByMaterial(built, BUILDING_DYNAMIC_NAMES);
+  _bldgBlueprintCache.set(bpKey, built);
+  return cloneBuildingBlueprint(built);
+}
+
+function buildDetailedBuildingUncached(
   kind: BuildingKind,
   factionId: FactionId,
   age: number,
@@ -93,8 +178,12 @@ export function createDetailedBuilding(
   const r = def.footprint;
   const g = new THREE.Group();
 
-  const bannerMat = createWavingBannerMat(fDef.teamColorNum);
-  const darkOpeningMat = new THREE.MeshStandardMaterial({ color: 0x160f08, roughness: 0.96 });
+  const { baseStone, upperPlaster, roofMat, accentMat, bannerMat } = getBuildingMatBundle(factionId, age);
+  if (!_darkOpeningMat) {
+    _darkOpeningMat = new THREE.MeshStandardMaterial({ color: 0x160f08, roughness: 0.96 });
+    _darkOpeningMat.userData.sharedAsset = true;
+  }
+  const darkOpeningMat = _darkOpeningMat;
   const isNomadAge = age === 1 && fDef.nomadStart;
 
   // Use scanned market GLB when available (and not in Nomad Age I)
@@ -111,19 +200,6 @@ export function createDetailedBuilding(
     addSelectionAndScaffolding(g, r, completed);
     return g;
   }
-
-  // Grounded PBR stone, warm plaster & tiled roof materials with baked vertical ground-AO
-  const baseStone = applyMasonryGroundAO((age === 1 ? mats.mudbrick : mats.limestone).clone());
-  baseStone.color.setHex(arch.wallColor);
-
-  const upperPlaster = applyMasonryGroundAO(mats.plaster.clone());
-  upperPlaster.color.setHex(arch.wallColor).lerp(new THREE.Color(0xf4e8d2), 0.35);
-
-  const roofMat = mats.roofTile.clone();
-  roofMat.color.setHex(arch.roofColor);
-
-  const accentMat = mats.goldTrim.clone();
-  accentMat.color.setHex(arch.accentColor);
 
   // Soft feathered cobblestone courtyard for settled cities (never under nomad desert tents!)
   if (kind !== 'farm' && kind !== 'wall' && !isNomadAge) {
@@ -819,10 +895,11 @@ function addHangingBannerPole(
 }
 
 function addSelectionAndScaffolding(g: THREE.Group, r: number, completed: boolean): void {
-  const selRing = new THREE.Mesh(
-    new THREE.RingGeometry(r * 1.06, r * 1.25, 36),
-    new THREE.MeshBasicMaterial({ color: 0x7be888, side: THREE.DoubleSide })
-  );
+  if (!_selRingMat) {
+    _selRingMat = new THREE.MeshBasicMaterial({ color: 0x7be888, side: THREE.DoubleSide });
+    _selRingMat.userData.sharedAsset = true;
+  }
+  const selRing = new THREE.Mesh(new THREE.RingGeometry(r * 1.06, r * 1.25, 36), _selRingMat);
   selRing.name = 'selRing';
   selRing.rotation.x = -Math.PI / 2;
   selRing.position.y = 0.22;
@@ -846,8 +923,16 @@ function addSelectionAndScaffolding(g: THREE.Group, r: number, completed: boolea
     buildRing.position.y = 0.24;
     g.add(buildRing);
 
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0xc99648, roughness: 0.85 });
-    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+    if (!_scaffoldPoleMat) {
+      _scaffoldPoleMat = new THREE.MeshStandardMaterial({ color: 0xc99648, roughness: 0.85 });
+      _scaffoldPoleMat.userData.sharedAsset = true;
+    }
+    if (!_scaffoldGlowMat) {
+      _scaffoldGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+      _scaffoldGlowMat.userData.sharedAsset = true;
+    }
+    const poleMat = _scaffoldPoleMat;
+    const glowMat = _scaffoldGlowMat;
     const off = r * 0.92;
     for (const sx of [-off, off]) {
       for (const sz of [-off, off]) {

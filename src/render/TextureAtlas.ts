@@ -82,9 +82,9 @@ function loadPolyHavenTex(path: string, isColor: boolean, repeat = 1): THREE.Tex
 
 function loadTriplet(slot: string, repeat = 1): PolyHavenTexTriplet {
   return {
-    diff: loadPolyHavenTex(`./textures/${slot}_diff.jpg`, true, repeat),
-    nor: loadPolyHavenTex(`./textures/${slot}_nor.jpg`, false, repeat),
-    rough: loadPolyHavenTex(`./textures/${slot}_rough.jpg`, false, repeat),
+    diff: loadPolyHavenTex(`./textures/${slot}_diff.webp`, true, repeat),
+    nor: loadPolyHavenTex(`./textures/${slot}_nor.webp`, false, repeat),
+    rough: loadPolyHavenTex(`./textures/${slot}_rough.webp`, false, repeat),
   };
 }
 

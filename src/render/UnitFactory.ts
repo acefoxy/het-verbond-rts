@@ -3,8 +3,78 @@ import { FACTIONS } from '../data/factions';
 import { HEROES } from '../data/heroes';
 import { UNITS } from '../data/unitsAndBuildings';
 import { EntityUnit, FactionId } from '../data/types';
+import { mergeStaticGroupByMaterial } from './MeshOptimizer';
 import { modelRegistry } from './ModelRegistry';
 import { getPBRMaterials } from './TextureAtlas';
+
+// Cached shared materials & merged unit blueprints (0 duplicate material/geometry allocations!)
+const _unitStdMatCache = new Map<string, THREE.MeshStandardMaterial>();
+const _unitBasicMatCache = new Map<string, THREE.MeshBasicMaterial>();
+const _unitBlueprintCache = new Map<string, THREE.Group>();
+
+const UNIT_ROOT_DYNAMIC = new Set(['bodyAnim', 'selRing', 'hpBar', 'thirstIcon']);
+const UNIT_BODY_DYNAMIC = new Set([
+  'armL', 'armR', 'legL', 'legR',
+  'tool_idle', 'tool_wood', 'tool_mine', 'tool_build',
+  'carry_wood', 'carry_metal', 'carry_gold', 'carry_food',
+]);
+const UNIT_LIMB_DYNAMIC = new Set([
+  'tool_idle', 'tool_wood', 'tool_mine', 'tool_build',
+  'carry_wood', 'carry_metal', 'carry_gold', 'carry_food',
+]);
+
+function getSharedUnitStdMat(color: number, roughness: number, metalness = 0, map?: THREE.Texture): THREE.MeshStandardMaterial {
+  const key = `${color}|${roughness}|${metalness}|${map ? map.uuid : ''}`;
+  let m = _unitStdMatCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, roughness, metalness, map });
+    m.userData.sharedAsset = true;
+    _unitStdMatCache.set(key, m);
+  }
+  return m;
+}
+
+function getSharedUnitBasicMat(color: number, opacity = 1, doubleSide = false): THREE.MeshBasicMaterial {
+  const key = `${color}|${opacity}|${doubleSide ? 1 : 0}`;
+  let m = _unitBasicMatCache.get(key);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({
+      color,
+      transparent: opacity < 1,
+      opacity,
+      side: doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+    });
+    m.userData.sharedAsset = true;
+    _unitBasicMatCache.set(key, m);
+  }
+  return m;
+}
+
+function optimizeUnitBlueprint(root: THREE.Group): THREE.Group {
+  const bodyAnim = root.getObjectByName('bodyAnim') as THREE.Group | undefined;
+  if (bodyAnim) {
+    for (const limbName of ['armL', 'armR', 'legL', 'legR']) {
+      const limb = bodyAnim.getObjectByName(limbName) as THREE.Group | undefined;
+      if (limb && limb.isGroup) {
+        mergeStaticGroupByMaterial(limb, UNIT_LIMB_DYNAMIC);
+      }
+    }
+    mergeStaticGroupByMaterial(bodyAnim, UNIT_BODY_DYNAMIC);
+  }
+  mergeStaticGroupByMaterial(root, UNIT_ROOT_DYNAMIC);
+  return root;
+}
+
+function cloneUnitBlueprint(bp: THREE.Group): THREE.Group {
+  const clone = bp.clone(true);
+  // Clone ONLY hpFill's tiny MeshBasicMaterial so each unit's HP color (green/gold/red) updates independently
+  const hpFill = clone.getObjectByName('hpFill') as THREE.Mesh | undefined;
+  if (hpFill && hpFill.material) {
+    hpFill.material = (hpFill.material as THREE.Material).clone();
+    hpFill.userData.sharedAsset = false;
+  }
+  return clone;
+}
 
 // Cached organic sculpted Lathe geometries for smooth, natural human silhouettes!
 let _robeGeo: THREE.LatheGeometry | null = null;
@@ -249,35 +319,33 @@ function buildHeadgear(
 }
 
 export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron: boolean): THREE.Group {
+  const variant = hashId(u.id) % 4;
+  const bpKey = `${u.isHero ? 'H_' + u.heroId : 'U_' + u.defId}|${factionId}|${hasIron ? 1 : 0}|${variant}`;
+  const cached = _unitBlueprintCache.get(bpKey);
+  if (cached) {
+    return cloneUnitBlueprint(cached);
+  }
+  const built = buildDetailedUnitUncached(u, factionId, hasIron, variant);
+  optimizeUnitBlueprint(built);
+  _unitBlueprintCache.set(bpKey, built);
+  return cloneUnitBlueprint(built);
+}
+
+function buildDetailedUnitUncached(u: EntityUnit, factionId: FactionId, hasIron: boolean, variant: number): THREE.Group {
   const mats = getPBRMaterials();
   const fDef = FACTIONS[factionId];
   const hDef = u.isHero && u.heroId ? HEROES[u.heroId] : null;
   const uDef = hDef ? null : UNITS[u.defId];
   const g = new THREE.Group();
-  const variant = hashId(u.id);
 
-  const teamMat = new THREE.MeshStandardMaterial({ color: fDef.teamColorNum, roughness: 0.62 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc99468, roughness: 0.76 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x291a11, roughness: 0.9 });
+  const teamMat = getSharedUnitStdMat(fDef.teamColorNum, 0.62);
+  const skinMat = getSharedUnitStdMat(0xc99468, 0.76);
+  const hairMat = getSharedUnitStdMat(0x291a11, 0.9);
   const armorMat = hasIron ? mats.scaleArmorIron : mats.scaleArmorBronze;
   const bladeMat = hasIron ? mats.iron : mats.bronze;
-  const shieldMat = new THREE.MeshStandardMaterial({
-    map: mats.shieldEmblem,
-    color: fDef.teamColorNum,
-    roughness: 0.42,
-    metalness: 0.38,
-  });
+  const shieldMat = getSharedUnitStdMat(fDef.teamColorNum, 0.42, 0.38, mats.shieldEmblem);
 
   const scale = u.isHero ? 1.3 : uDef?.isChampion ? 1.56 : 1.0;
-
-  // Ground contact shadow disc
-  const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.64 * scale, 18),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32 })
-  );
-  shadowDisc.rotation.x = -Math.PI / 2;
-  shadowDisc.position.y = 0.04;
-  g.add(shadowDisc);
 
   if (uDef?.role === 'relic') {
     const chest = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.72, 1.55), mats.goldTrim);
@@ -822,22 +890,24 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
   // Selection ring
   const selRing = new THREE.Mesh(
     new THREE.RingGeometry(0.74 * scale, 0.94 * scale, 24),
-    new THREE.MeshBasicMaterial({ color: 0x7be888, side: THREE.DoubleSide })
+    getSharedUnitBasicMat(0x7be888, 1, true)
   );
   selRing.name = 'selRing';
   selRing.rotation.x = -Math.PI / 2;
   selRing.position.y = 0.08;
   selRing.visible = false;
+  selRing.userData.sharedAsset = true;
   g.add(selRing);
 
   // Floating health bar
   const hpBg = new THREE.Mesh(
     new THREE.PlaneGeometry(1.18 * scale, 0.15),
-    new THREE.MeshBasicMaterial({ color: 0x1a120b, side: THREE.DoubleSide })
+    getSharedUnitBasicMat(0x1a120b, 1, true)
   );
   hpBg.name = 'hpBar';
   hpBg.position.y = 2.48 * scale;
   hpBg.visible = false;
+  hpBg.userData.sharedAsset = true;
   const hpFill = new THREE.Mesh(
     new THREE.PlaneGeometry(1.1 * scale, 0.1),
     new THREE.MeshBasicMaterial({ color: 0x62d96b, side: THREE.DoubleSide })
@@ -850,11 +920,12 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
   // Thirst droplet warning
   const thirst = new THREE.Mesh(
     new THREE.SphereGeometry(0.2, 8, 8),
-    new THREE.MeshBasicMaterial({ color: 0x5bc8f5 })
+    getSharedUnitBasicMat(0x5bc8f5, 1, false)
   );
   thirst.name = 'thirstIcon';
   thirst.position.y = 2.78 * scale;
   thirst.visible = false;
+  thirst.userData.sharedAsset = true;
   g.add(thirst);
 
   return g;

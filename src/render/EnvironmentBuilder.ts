@@ -3,6 +3,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { MAP_TYPES } from '../data/ages';
 import { GameEngine } from '../engine/GameEngine';
 import { GrassField } from './GrassField';
+import { mergeStaticGroupByMaterial } from './MeshOptimizer';
 import { modelRegistry } from './ModelRegistry';
 import { createPhotorealTerrainMaterial } from './TerrainShader';
 import { getPBRMaterials } from './TextureAtlas';
@@ -93,17 +94,17 @@ export function buildRichEnvironment(scene: THREE.Scene, engine: GameEngine): En
     scene.add(riverMesh);
     waters.push(riverMesh);
 
-    // Two monumental arched limestone bridges spanning the river!
+    // Two monumental arched limestone bridges spanning the river (merged into ~3 draw calls each!)
     for (const bz of [-22, 20]) {
-      const bridge = createStoneArchBridge(18.0);
+      const bridge = mergeStaticGroupByMaterial(createStoneArchBridge(18.0));
       bridge.position.set(0, -0.02, bz);
       scene.add(bridge);
     }
 
-    // Three animated Near-Eastern sailboats gliding along the river!
+    // Three animated Near-Eastern sailboats gliding along the river (merged into ~3 draw calls each!)
     const sailColors = [0x2b5d9e, 0xa8362a, 0xd4a446];
     for (let i = 0; i < 3; i++) {
-      const boat = createBiblicalRiverBoat(sailColors[i]);
+      const boat = mergeStaticGroupByMaterial(createBiblicalRiverBoat(sailColors[i]));
       const bx = i % 2 === 0 ? -3.1 : 3.2;
       const bz = -36 + i * 32;
       boat.position.set(bx, -0.04, bz);

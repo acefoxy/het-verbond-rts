@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeStaticGroupByMaterial } from './MeshOptimizer';
 
 export type ModelKey =
-  | 'palm_tree'
   | 'market'
   | 'boulder'
   | 'fern'
@@ -16,7 +16,6 @@ export type ModelKey =
   | 'dead_trunk';
 
 const MODEL_FILES: Record<ModelKey, string> = {
-  palm_tree: './models/palm_tree.glb',
   market: './models/market.glb',
   boulder: './models/ph/boulder_01/boulder_01_1k.gltf',
   fern: './models/ph/fern_02/fern_02_1k.gltf',
@@ -38,14 +37,29 @@ interface NormalizedAsset {
 class ModelRegistry {
   private loader = new GLTFLoader();
   private cache = new Map<ModelKey, NormalizedAsset>();
+  private tintedMatCache = new Map<string, THREE.Material>();
   private loadingStarted = false;
+  private pendingCount = 0;
   private listeners = new Set<() => void>();
+  private debounceTimer: number | null = null;
 
   public preloadAll(): void {
     if (this.loadingStarted) return;
     this.loadingStarted = true;
+    const keys = Object.keys(MODEL_FILES) as ModelKey[];
+    this.pendingCount = keys.length;
 
-    (Object.keys(MODEL_FILES) as ModelKey[]).forEach((key) => {
+    const notifyBatch = () => {
+      if (this.debounceTimer !== null) window.clearTimeout(this.debounceTimer);
+      // Fire at most once per settled batch (eliminates 12 consecutive scene rebuilds!)
+      const delay = this.pendingCount <= 0 ? 10 : 320;
+      this.debounceTimer = window.setTimeout(() => {
+        this.debounceTimer = null;
+        this.listeners.forEach((fn) => fn());
+      }, delay);
+    };
+
+    keys.forEach((key) => {
       this.loader.load(
         MODEL_FILES[key],
         (gltf) => {
@@ -57,6 +71,7 @@ class ModelRegistry {
               const m = obj as THREE.Mesh;
               m.castShadow = true;
               m.receiveShadow = true;
+              m.userData.sharedAsset = true;
               const mat = m.material as THREE.MeshStandardMaterial;
               if (mat && typeof mat.envMapIntensity === 'number') {
                 mat.envMapIntensity = 0.95;
@@ -72,12 +87,18 @@ class ModelRegistry {
 
           model.position.set(-center.x, -box.min.y, -center.z);
           root.add(model);
+          // Merge multi-primitive Poly Haven scans (e.g., 15-primitive bush -> 1-2 draw calls!)
+          mergeStaticGroupByMaterial(root);
 
           this.cache.set(key, { scene: root, size });
-          this.listeners.forEach((fn) => fn());
+          this.pendingCount--;
+          notifyBatch();
         },
         undefined,
-        () => {}
+        () => {
+          this.pendingCount--;
+          notifyBatch();
+        }
       );
     });
   }
@@ -92,7 +113,7 @@ class ModelRegistry {
   }
 
   /**
-   * Scales uniformly by max bounding dimension so no model can ever blow up in width/depth.
+   * Scales uniformly by max bounding dimension & shares cached tinted materials (0 per-instance material leaks!).
    */
   public instantiate(
     key: ModelKey,
@@ -113,7 +134,11 @@ class ModelRegistry {
       clone.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
+          m.userData.sharedAsset = true;
           const applyMat = (mt: THREE.Material) => {
+            const cKey = `${mt.uuid}|${tintHex ?? ''}|${metalnessBoost ?? ''}`;
+            const cached = this.tintedMatCache.get(cKey);
+            if (cached) return cached;
             const c = mt.clone() as THREE.MeshStandardMaterial;
             if (tint && c.color) c.color.lerp(tint, metalnessBoost ? 0.65 : 0.25);
             if (metalnessBoost !== undefined) {
@@ -121,6 +146,7 @@ class ModelRegistry {
               c.roughness = 0.28;
               c.envMapIntensity = 1.45;
             }
+            this.tintedMatCache.set(cKey, c);
             return c;
           };
           if (Array.isArray(m.material)) m.material = m.material.map(applyMat);

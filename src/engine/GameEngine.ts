@@ -23,7 +23,7 @@ import {
   TrouwZone,
   WaterPoint,
 } from '../data/types';
-import { applySeparationAndCollision } from './Pathfinder';
+import { applySeparationAndCollision, FlowFieldNavigator } from './Pathfinder';
 import { markMissionCompleted } from './SaveManager';
 
 export interface ProjectileVisual {
@@ -78,6 +78,7 @@ export class GameEngine {
   public clickMarkers: ClickMarkerEvent[] = [];
   public activeFormation: FormationType = 'line';
   private lastAttackAlert = -30;
+  private navigator = new FlowFieldNavigator();
 
   public objectives: MissionObjective[] = [];
   public notifications: NotificationItem[] = [];
@@ -1790,12 +1791,29 @@ export class GameEngine {
       u.vz = 0;
       return true;
     }
+    const [dirX, dirZ] = this.navigator.getSteeringDirection(
+      u.owner,
+      u.x,
+      u.z,
+      tx,
+      tz,
+      this.buildings,
+      (wx, wz) => this.getTerrainAt(wx, wz) === 'water'
+    );
     const step = Math.min(dist, speed * dt);
-    u.vx = (dx / dist) * speed;
-    u.vz = (dz / dist) * speed;
-    u.x += (dx / dist) * step;
-    u.z += (dz / dist) * step;
-    u.facing = Math.atan2(dx, dz);
+    u.vx = dirX * speed;
+    u.vz = dirZ * speed;
+    const nx = Math.max(-67, Math.min(67, u.x + dirX * step));
+    const nz = Math.max(-67, Math.min(67, u.z + dirZ * step));
+    if (this.getTerrainAt(nx, nz) !== 'water') {
+      u.x = nx;
+      u.z = nz;
+    } else {
+      // Edge slide if flow-field cell boundary grazes riverbank
+      if (this.getTerrainAt(nx, u.z) !== 'water') u.x = nx;
+      else if (this.getTerrainAt(u.x, nz) !== 'water') u.z = nz;
+    }
+    u.facing = Math.atan2(dirX, dirZ);
     return false;
   }
 

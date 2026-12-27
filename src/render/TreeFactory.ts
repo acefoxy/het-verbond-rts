@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { ATMOSPHERE_UNIFORMS } from './AtmosphereController';
+import { mergeStaticGroupByMaterial } from './MeshOptimizer';
 import { getPBRMaterials } from './TextureAtlas';
 
 type LeafStyle = 'olive' | 'autumn' | 'cypress' | 'palm';
 
 const _leafMatCache = new Map<LeafStyle, THREE.MeshStandardMaterial>();
+const _treeBlueprintCache = new Map<string, THREE.Group>();
+let _dateBunchMat: THREE.MeshStandardMaterial | null = null;
 
 /**
  * Generates ultra-crisp 512x512 botanical alpha-cutout leaf/frond cards with real twigs,
@@ -112,6 +115,7 @@ function createBotanicalCanopyMat(style: LeafStyle): THREE.MeshStandardMaterial 
   });
 
   // Gentle GPU wind rustle on every tree canopy!
+  mat.customProgramCacheKey = () => 'tree_wind_canopy_v1';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = ATMOSPHERE_UNIFORMS.uTime;
     shader.vertexShader = shader.vertexShader
@@ -137,10 +141,22 @@ function createBotanicalCanopyMat(style: LeafStyle): THREE.MeshStandardMaterial 
  * - Natural species variety: Sculpted Date Palm, Olive, Golden-Autumn Oak/Terebinth, Cedar/Cypress!
  */
 export function createAAAProceduralTree(isDesert: boolean, variantSeed = 0): THREE.Group {
+  const v = Math.abs(Math.floor(variantSeed * 17)) % 5;
+  const cacheKey = `${isDesert ? 'd' : 'm'}_${v}`;
+  const cached = _treeBlueprintCache.get(cacheKey);
+  if (cached) {
+    return cached.clone(true);
+  }
+
+  const built = buildProceduralTreeVariant(isDesert, v);
+  mergeStaticGroupByMaterial(built);
+  _treeBlueprintCache.set(cacheKey, built);
+  return built.clone(true);
+}
+
+function buildProceduralTreeVariant(isDesert: boolean, v: number): THREE.Group {
   const mats = getPBRMaterials();
   const g = new THREE.Group();
-
-  const v = Math.abs(Math.floor(variantSeed * 17)) % 5;
 
   if (isDesert) {
     // Authentic Curved Biblical Date Palm (much more natural than cartoon palm_tree.glb!)
@@ -202,7 +218,11 @@ export function createAAAProceduralTree(isDesert: boolean, variantSeed = 0): THR
     }
 
     // Hanging golden date bunches beneath the fronds
-    const dateMat = new THREE.MeshStandardMaterial({ color: 0xc98a2c, roughness: 0.7 });
+    if (!_dateBunchMat) {
+      _dateBunchMat = new THREE.MeshStandardMaterial({ color: 0xc98a2c, roughness: 0.7 });
+      _dateBunchMat.userData.sharedAsset = true;
+    }
+    const dateMat = _dateBunchMat;
     for (let i = 0; i < 3; i++) {
       const a = i * 2.1 + v;
       const bunch = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), dateMat);

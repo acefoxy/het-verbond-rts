@@ -65,7 +65,24 @@ export class GameUI {
   public placingKind: BuildingKind | null = null;
   private showIdolatryModal = false;
   private showAgeUpModal = false;
-  private lastHudHtml = '';
+  private hudMountedLayout: HudLayoutMode | null = null;
+  private hudKeys = { topbar: '', objectives: '', notifs: '', decrees: '', sel: '', cmd: '' };
+  private hudVals = new Map<string, string>();
+  private activeEngineRef: GameEngine | null = null;
+  private activePrimaryUnitId: string | null = null;
+  private activeSelBldgId: string | null = null;
+  private activeWorkerIds: string[] = [];
+
+  private invalidateHud(): void {
+    this.hudKeys = { topbar: '', objectives: '', notifs: '', decrees: '', sel: '', cmd: '' };
+  }
+
+  private patchText(id: string, val: string): void {
+    if (this.hudVals.get(id) === val) return;
+    this.hudVals.set(id, val);
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  }
 
   constructor(root: HTMLElement, cb: UIAppCallbacks) {
     this.root = root;
@@ -465,7 +482,9 @@ export class GameUI {
   public mountGameShell(): HTMLElement {
     this.disposeHomeCity();
     this.disposeWorldMap();
-    this.lastHudHtml = '';
+    this.invalidateHud();
+    this.hudMountedLayout = null;
+    this.hudVals.clear();
     this.showIdolatryModal = false;
     this.showAgeUpModal = false;
     this.root.innerHTML = `
@@ -622,31 +641,106 @@ export class GameUI {
 
     const canAgeUp = p.age < p.maxAge && p.ageUpTarget === null;
     const nextAge = canAgeUp ? ((p.age + 1) as AgeNumber) : null;
+    const lang = getLang();
+    const meterLabel = tMeterName(f.meterName);
 
-    const snapKey = [
-      p.age, Math.floor(p.resources.food), Math.floor(p.resources.wood), Math.floor(p.resources.metal), Math.floor(p.resources.gold),
-      p.pop, p.popCap, Math.round(p.trouw), p.ageUpTarget, Math.round(p.ageUpProgress * 20),
-      primaryUnit?.id, Math.round(primaryUnit?.hp || 0), Math.ceil(primaryUnit?.smallCooldown || 0), Math.ceil(primaryUnit?.largeCooldown || 0),
-      selBldg?.id, Math.round(selBldg?.progress || 0), selBldg?.trainQueue.length, idleWorkerCount, selectedWorkerIds.length,
-      this.placingKind, engine.notifications[0]?.id, engine.objectives.map((o) => (o.progressText || '') + o.completed).join('|'),
-      engine.paused, engine.isNight, getLang(), this.gfxQuality, this.atmospherePreset,
-    ].join(';');
+    // Keep live references for single delegated HUD click listener (zero listener re-binding!)
+    this.activeEngineRef = engine;
+    this.activePrimaryUnitId = primaryUnit?.id || null;
+    this.activeSelBldgId = selBldg?.id || null;
+    this.activeWorkerIds = selectedWorkerIds;
 
-    if (snapKey !== this.lastHudHtml) {
-      this.lastHudHtml = snapKey;
-      const meterLabel = tMeterName(f.meterName);
+    // 1. Mount persistent HUD skeleton ONCE per match/layout (minimapCanvas & resources never tear down!)
+    if (this.hudMountedLayout !== this.hudLayout || !document.getElementById('hudSecResources')) {
+      this.hudMountedLayout = this.hudLayout;
+      this.invalidateHud();
+      this.hudVals.clear();
 
-      const panelSelection = `<div class="hud-panel"><h2>${t('selection')}</h2>${selHtml}</div>`;
-      const panelCommands = `<div class="hud-panel"><h2>${selBldg ? `${BUILDINGS[selBldg.kind].name.toUpperCase()} — ${t('trainTech')}` : t('buildPrompt')}</h2><div class="cmd-grid">${cmdButtons}</div></div>`;
-      const panelMinimap = `<div class="minimap-wrap"><canvas class="minimap-canvas" id="minimapCanvas" width="200" height="132"></canvas></div>`;
-
-      const bottomOrder =
+      const bottomSkeleton =
         this.hudLayout === 'classic'
-          ? panelMinimap + panelSelection + panelCommands
-          : panelSelection + panelCommands + panelMinimap;
+          ? `<div class="minimap-wrap"><canvas class="minimap-canvas" id="minimapCanvas" width="200" height="132"></canvas></div>
+             <div class="hud-panel" id="hudSecSel"></div>
+             <div class="hud-panel" id="hudSecCmd"></div>`
+          : `<div class="hud-panel" id="hudSecSel"></div>
+             <div class="hud-panel" id="hudSecCmd"></div>
+             <div class="minimap-wrap"><canvas class="minimap-canvas" id="minimapCanvas" width="200" height="132"></canvas></div>`;
 
       hudRoot.innerHTML = `
-        <div class="hud-topbar">
+        <div class="hud-topbar" id="hudSecTopbar"></div>
+        <div class="hud-objectives panel-box" id="hudSecObjectives"></div>
+        <div class="hud-notifications" id="hudSecNotifs"></div>
+        <div class="hud-resources panel-box" id="hudSecResources">
+          <div class="res-row">${RES_ICONS.food}<span id="hudLblFood"></span><b id="hudValFood">0</b></div>
+          <div class="res-row">${RES_ICONS.wood}<span id="hudLblWood"></span><b id="hudValWood">0</b></div>
+          <div class="res-row">${RES_ICONS.metal}<span id="hudLblMetal"></span><b id="hudValMetal">0</b></div>
+          <div class="res-row">${RES_ICONS.gold}<span id="hudLblGold"></span><b id="hudValGold">0</b></div>
+          <div class="res-row">${RES_ICONS.pop}<span id="hudLblPop"></span><b id="hudValPop">0/0</b></div>
+          <button class="idolatry-btn primary" id="btnAutoWork" style="margin-top:6px; display:none"></button>
+          <div class="trouw-meter">
+            <div class="trouw-head"><span id="hudLblMeter"></span><span id="hudValTrouw"></span></div>
+            <div class="trouw-bar"><div class="trouw-fill" id="hudTrouwFill"></div></div>
+            <div class="trouw-zone">
+              <span id="hudTrouwZone"></span>
+              <span id="hudValEra"></span>
+            </div>
+            <button class="idolatry-btn danger" id="btnOpenIdolatry"></button>
+          </div>
+        </div>
+        <div class="hud-decrees panel-box" id="hudSecDecrees"></div>
+        <div class="hud-bottom panel-box" id="hudSecBottom">${bottomSkeleton}</div>
+      `;
+
+      this.bindDelegatedHudEvents(hudRoot);
+    }
+
+    // 2. High-frequency telemetry: direct zero-churn text/style patching (0 DOM nodes created/destroyed!)
+    this.patchText('hudLblFood', t('food'));
+    this.patchText('hudLblWood', t('wood'));
+    this.patchText('hudLblMetal', t('metal'));
+    this.patchText('hudLblGold', t('gold'));
+    this.patchText('hudLblPop', t('pop'));
+    this.patchText('hudValFood', String(Math.floor(p.resources.food)));
+    this.patchText('hudValWood', String(Math.floor(p.resources.wood)));
+    this.patchText('hudValMetal', String(Math.floor(p.resources.metal)));
+    this.patchText('hudValGold', String(Math.floor(p.resources.gold)));
+    this.patchText('hudValPop', `${p.pop}/${p.popCap}`);
+    this.patchText('hudLblMeter', meterLabel);
+    this.patchText('hudValTrouw', `${Math.round(p.trouw)} (+${p.trouwRatePerMin}/m)`);
+    this.patchText('hudValEra', p.hasIron ? t('iron') : t('bronze'));
+    this.patchText('btnOpenIdolatry', t('idolatryBtn'));
+
+    const autoBtn = document.getElementById('btnAutoWork');
+    if (autoBtn) {
+      const showAuto = idleWorkerCount > 0;
+      const wantDisplay = showAuto ? 'block' : 'none';
+      if (autoBtn.style.display !== wantDisplay) autoBtn.style.display = wantDisplay;
+      if (showAuto) this.patchText('btnAutoWork', `${t('autoWork')} (${idleWorkerCount} ${t('idle')})`);
+    }
+    const fillEl = document.getElementById('hudTrouwFill');
+    if (fillEl) {
+      const wStr = `${trouwPct}%`;
+      if (fillEl.style.width !== wStr) fillEl.style.width = wStr;
+      if (fillEl.style.background !== barGrad) fillEl.style.background = barGrad;
+    }
+    const zoneEl = document.getElementById('hudTrouwZone');
+    if (zoneEl) {
+      const zText = zone === 'schuld' ? t('zoneSchuld') : zone === 'verbond' ? t('zoneVerbond') : t('zoneGewoon');
+      const zColor = zone === 'schuld' ? '#ff9490' : zone === 'verbond' ? '#9ed4f5' : '#e0cfa8';
+      this.patchText('hudTrouwZone', zText);
+      if (zoneEl.style.color !== zColor) zoneEl.style.color = zColor;
+    }
+
+    // 3. Per-section structural patching (only mutates the exact sub-panel that changed!)
+    const topbarKey = [
+      p.age, engine.config.difficulty, engine.isNight, p.ageUpTarget, Math.round(p.ageUpProgress * 20),
+      this.atmospherePreset, engine.activeFormation, this.gfxQuality, this.hudLayout, engine.paused,
+      activeCouncil?.id, lang,
+    ].join('|');
+    if (topbarKey !== this.hudKeys.topbar) {
+      this.hudKeys.topbar = topbarKey;
+      const el = document.getElementById('hudSecTopbar');
+      if (el) {
+        el.innerHTML = `
           <div class="hud-chip panel-box">
             <strong>${t('age')} ${ageInfo.roman} · ${engine.config.difficulty.toUpperCase()} ${engine.isNight ? `· ${t('night')}` : ''}</strong>
             <span>${tAgeName(p.age, ageInfo.name)}</span>
@@ -677,54 +771,52 @@ export class GameUI {
             <button id="btnQuickSave">${t('save')}</button>
             <button id="btnPause">${engine.paused ? t('resume') : t('pause')}</button>
             <button id="btnMute">${t('audio')}</button>
-            <button id="btnLangHud" class="primary">${getLang().toUpperCase()}</button>
+            <button id="btnLangHud" class="primary">${lang.toUpperCase()}</button>
             <button id="btnMenu">${t('menu')}</button>
           </div>
           <div class="hud-chip panel-box" style="text-align:right">
             <strong>${t('council')}: ${activeCouncil ? activeCouncil.name.toUpperCase() : '—'}</strong>
             <span>${activeCouncil ? activeCouncil.title : tFactionName(f.id, f.shortName)}</span>
           </div>
-        </div>
+        `;
+      }
+    }
 
-        <div class="hud-objectives panel-box">
+    const objKey = lang + '|' + engine.objectives.map((o) => `${o.id}:${o.progressText || ''}:${o.completed}`).join('|');
+    if (objKey !== this.hudKeys.objectives) {
+      this.hudKeys.objectives = objKey;
+      const el = document.getElementById('hudSecObjectives');
+      if (el) {
+        el.innerHTML = `
           <h3>${t('objectives')} ${engine.config.mission ? `· ${engine.config.mission.scripture}` : '· SKIRMISH'}</h3>
           ${engine.objectives
-            .map(
-              (o) => `<div class="obj-line ${o.completed ? 'done' : ''}"><span>${o.text}</span><b>${o.progressText || ''}</b></div>`
-            )
+            .map((o) => `<div class="obj-line ${o.completed ? 'done' : ''}"><span>${o.text}</span><b>${o.progressText || ''}</b></div>`)
             .join('')}
-        </div>
+        `;
+      }
+    }
 
-        <div class="hud-notifications">
-          ${engine.notifications
-            .slice(0, 3)
-            .map((n) => `<div class="notif-item ${n.tone}">${n.text}</div>`)
-            .join('')}
-        </div>
+    const notifKey = engine.notifications.slice(0, 3).map((n) => n.id).join('|');
+    if (notifKey !== this.hudKeys.notifs) {
+      this.hudKeys.notifs = notifKey;
+      const el = document.getElementById('hudSecNotifs');
+      if (el) {
+        el.innerHTML = engine.notifications
+          .slice(0, 3)
+          .map((n) => `<div class="notif-item ${n.tone}">${n.text}</div>`)
+          .join('');
+      }
+    }
 
-        <div class="hud-resources panel-box">
-          <div class="res-row">${RES_ICONS.food}<span>${t('food')}</span><b>${Math.floor(p.resources.food)}</b></div>
-          <div class="res-row">${RES_ICONS.wood}<span>${t('wood')}</span><b>${Math.floor(p.resources.wood)}</b></div>
-          <div class="res-row">${RES_ICONS.metal}<span>${t('metal')}</span><b>${Math.floor(p.resources.metal)}</b></div>
-          <div class="res-row">${RES_ICONS.gold}<span>${t('gold')}</span><b>${Math.floor(p.resources.gold)}</b></div>
-          <div class="res-row">${RES_ICONS.pop}<span>${t('pop')}</span><b>${p.pop}/${p.popCap}</b></div>
-          ${
-            idleWorkerCount > 0
-              ? `<button class="idolatry-btn primary" id="btnAutoWork" style="margin-top:6px">${t('autoWork')} (${idleWorkerCount} ${t('idle')})</button>`
-              : ''
-          }
-          <div class="trouw-meter">
-            <div class="trouw-head"><span>${meterLabel}</span><span>${Math.round(p.trouw)} (+${p.trouwRatePerMin}/m)</span></div>
-            <div class="trouw-bar"><div class="trouw-fill" style="width:${trouwPct}%; background:${barGrad}"></div></div>
-            <div class="trouw-zone">
-              <span style="color:${zone === 'schuld' ? '#ff9490' : zone === 'verbond' ? '#9ed4f5' : '#e0cfa8'}">${zone === 'schuld' ? t('zoneSchuld') : zone === 'verbond' ? t('zoneVerbond') : t('zoneGewoon')}</span>
-              <span>${p.hasIron ? t('iron') : t('bronze')}</span>
-            </div>
-            <button class="idolatry-btn danger" id="btnOpenIdolatry">${t('idolatryBtn')}</button>
-          </div>
-        </div>
-
-        <div class="hud-decrees panel-box">
+    const decreeKey = [
+      activeCouncil?.id, lang,
+      activeCouncil ? activeCouncil.decrees.map((d) => p.decreeUseCounts[d.id] || 0).join(',') : '',
+    ].join('|');
+    if (decreeKey !== this.hudKeys.decrees) {
+      this.hudKeys.decrees = decreeKey;
+      const el = document.getElementById('hudSecDecrees');
+      if (el) {
+        el.innerHTML = `
           <h2>${t('decrees')} (${activeCouncil ? activeCouncil.name : t('council')})</h2>
           ${
             activeCouncil
@@ -741,12 +833,33 @@ export class GameUI {
                   .join('')
               : ''
           }
-        </div>
+        `;
+      }
+    }
 
-        <div class="hud-bottom panel-box">${bottomOrder}</div>
-      `;
+    const selKey = [
+      primaryUnit?.id, selUnits.length, Math.round(primaryUnit?.hp || 0), Math.round(primaryUnit?.morale || 0),
+      primaryUnit?.hasWater, (primaryUnit?.thirstTimer || 0) > 45, primaryUnit?.packedBuildingKind,
+      Math.ceil(primaryUnit?.smallCooldown || 0), Math.ceil(primaryUnit?.largeCooldown || 0),
+      selectedWorkerIds.length, selBldg?.id, Math.round(selBldg?.hp || 0), Math.round(selBldg?.progress || 0),
+      selBldg?.completed, selBldg?.trainQueue.length, selBldg?.garrisonIds?.length || 0, lang,
+    ].join('|');
+    if (selKey !== this.hudKeys.sel) {
+      this.hudKeys.sel = selKey;
+      const el = document.getElementById('hudSecSel');
+      if (el) el.innerHTML = `<h2>${t('selection')}</h2>${selHtml}`;
+    }
 
-      this.bindHudEvents(engine, primaryUnit?.id || null, selBldg?.id || null, selectedWorkerIds);
+    const cmdKey = [
+      selBldg?.id, selBldg?.kind, selBldg?.completed, p.age, this.placingKind,
+      p.researchedTechs.length, lang,
+    ].join('|');
+    if (cmdKey !== this.hudKeys.cmd) {
+      this.hudKeys.cmd = cmdKey;
+      const el = document.getElementById('hudSecCmd');
+      if (el) {
+        el.innerHTML = `<h2>${selBldg ? `${BUILDINGS[selBldg.kind].name.toUpperCase()} — ${t('trainTech')}` : t('buildPrompt')}</h2><div class="cmd-grid">${cmdButtons}</div>`;
+      }
     }
 
     this.drawMinimap(engine, fog);
@@ -855,112 +968,142 @@ export class GameUI {
       .join('');
   }
 
-  private bindHudEvents(engine: GameEngine, primaryUnitId: string | null, selBldgId: string | null, selectedWorkerIds: string[]): void {
-    document.getElementById('btnCamClassic')?.addEventListener('click', () => this.cb.onCameraPreset('classic'));
-    document.getElementById('btnCamPano')?.addEventListener('click', () => this.cb.onCameraPreset('panoramic'));
-    document.getElementById('btnCamCine')?.addEventListener('click', () => this.cb.onCameraPreset('cinematic'));
-    document.getElementById('btnCycleAtmos')?.addEventListener('click', () => {
-      this.atmospherePreset = this.cb.onCycleAtmosphere();
-      this.lastHudHtml = '';
-    });
-    document.getElementById('btnCycleForm')?.addEventListener('click', () => {
-      const order: ('line' | 'wedge' | 'box')[] = ['line', 'wedge', 'box'];
-      engine.activeFormation = order[(order.indexOf(engine.activeFormation) + 1) % order.length];
-      engine.notify(`Formatie gewijzigd naar: ${engine.activeFormation.toUpperCase()}`, 'info');
-      this.lastHudHtml = '';
-    });
-    document.getElementById('btnQuickSave')?.addEventListener('click', () => {
-      if (saveGameSnapshot(engine)) engine.notify('Spel opgeslagen!', 'good');
-      else engine.notify('Opslaan mislukt.', 'warn');
-    });
-    document.getElementById('btnCycleGfx')?.addEventListener('click', () => {
-      this.gfxQuality = this.cb.onCycleGraphics();
-      engine.notify(`Graphics: ${this.gfxQuality.toUpperCase()}`, 'info');
-      this.lastHudHtml = '';
-    });
-    document.getElementById('btnCycleLayout')?.addEventListener('click', () => {
-      const order: HudLayoutMode[] = ['default', 'classic', 'compact'];
-      this.hudLayout = order[(order.indexOf(this.hudLayout) + 1) % order.length];
-      const shell = document.getElementById('gameShell');
-      if (shell) shell.className = `game-shell layout-${this.hudLayout}`;
-      this.lastHudHtml = '';
-    });
-    document.getElementById('btnPause')?.addEventListener('click', () => {
-      engine.paused = !engine.paused;
-      this.lastHudHtml = '';
-    });
-    document.getElementById('btnMute')?.addEventListener('click', () => {
-      const muted = this.cb.onToggleMute();
-      engine.notify(muted ? 'Geluid gedempt.' : 'Geluid ingeschakeld.', 'info');
-    });
-    document.getElementById('btnLangHud')?.addEventListener('click', () => {
-      toggleLang();
-      this.lastHudHtml = '';
-    });
-    document.getElementById('btnMenu')?.addEventListener('click', () => this.cb.onExitToMenu());
-    document.getElementById('btnOpenAgeUp')?.addEventListener('click', () => {
-      this.showAgeUpModal = true;
-      this.renderModals(engine);
-    });
-    document.getElementById('btnOpenIdolatry')?.addEventListener('click', () => {
-      this.showIdolatryModal = true;
-      this.renderModals(engine);
-    });
-    document.getElementById('btnAutoWork')?.addEventListener('click', () => {
-      engine.autoAssignIdleWorkers(0);
-      this.lastHudHtml = '';
-    });
-
-    if (selectedWorkerIds.length > 0) {
-      document.getElementById('btnGatherFood')?.addEventListener('click', () => engine.commandGatherNearest(0, selectedWorkerIds, 'food'));
-      document.getElementById('btnGatherWood')?.addEventListener('click', () => engine.commandGatherNearest(0, selectedWorkerIds, 'wood'));
-      document.getElementById('btnGatherMetal')?.addEventListener('click', () => engine.commandGatherNearest(0, selectedWorkerIds, 'metal'));
-      document.getElementById('btnGatherGold')?.addEventListener('click', () => engine.commandGatherNearest(0, selectedWorkerIds, 'gold'));
+  private bindDelegatedHudEvents(hudRoot: HTMLElement): void {
+    // Attach ONCE per HUD mount (replaces 30+ listener re-bindings on every resource tick!)
+    if ((hudRoot as unknown as { __delegated?: boolean }).__delegated) {
+      this.bindMinimapClick();
+      return;
     }
+    (hudRoot as unknown as { __delegated?: boolean }).__delegated = true;
 
-    if (primaryUnitId) {
-      document.getElementById('btnHeroSmall')?.addEventListener('click', () => engine.triggerHeroAbility(0, primaryUnitId, false));
-      document.getElementById('btnHeroLarge')?.addEventListener('click', () => engine.triggerHeroAbility(0, primaryUnitId, true));
-      document.getElementById('btnUnpack')?.addEventListener('click', () => engine.unpackCaravan(0, primaryUnitId));
-    }
-    if (selBldgId) {
-      document.getElementById('btnPackBldg')?.addEventListener('click', () => engine.packBuilding(0, selBldgId));
-      document.getElementById('btnUngarrison')?.addEventListener('click', () => engine.ungarrisonBuilding(0, selBldgId));
-    }
+    hudRoot.addEventListener('click', (e) => {
+      const engine = this.activeEngineRef;
+      if (!engine) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
 
-    document.querySelectorAll('[data-build]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const k = (btn as HTMLElement).dataset.build as BuildingKind;
+      const buildEl = target.closest('[data-build]') as HTMLElement | null;
+      if (buildEl) {
+        const k = buildEl.dataset.build as BuildingKind;
         this.placingKind = this.placingKind === k ? null : k;
         this.cb.onSelectBuildKind(this.placingKind);
-        this.lastHudHtml = '';
-      });
+        this.hudKeys.cmd = '';
+        return;
+      }
+      const trainEl = target.closest('[data-train]') as HTMLElement | null;
+      if (trainEl) {
+        if (this.activeSelBldgId) engine.queueUnit(0, this.activeSelBldgId, trainEl.dataset.train!);
+        return;
+      }
+      const techEl = target.closest('[data-tech]') as HTMLElement | null;
+      if (techEl) {
+        if (this.activeSelBldgId) engine.queueTech(0, this.activeSelBldgId, techEl.dataset.tech!);
+        return;
+      }
+      const decreeEl = target.closest('[data-decree]') as HTMLElement | null;
+      if (decreeEl) {
+        const did = decreeEl.dataset.decree!;
+        if (!engine.triggerDecree(0, did, false)) engine.triggerDecree(0, did, true);
+        return;
+      }
+
+      const btn = target.closest('button') as HTMLElement | null;
+      if (!btn || !btn.id) return;
+      switch (btn.id) {
+        case 'btnCamClassic': this.cb.onCameraPreset('classic'); break;
+        case 'btnCamPano': this.cb.onCameraPreset('panoramic'); break;
+        case 'btnCamCine': this.cb.onCameraPreset('cinematic'); break;
+        case 'btnCycleAtmos':
+          this.atmospherePreset = this.cb.onCycleAtmosphere();
+          this.hudKeys.topbar = '';
+          break;
+        case 'btnCycleForm': {
+          const order: ('line' | 'wedge' | 'box')[] = ['line', 'wedge', 'box'];
+          engine.activeFormation = order[(order.indexOf(engine.activeFormation) + 1) % order.length];
+          engine.notify(`Formatie gewijzigd naar: ${engine.activeFormation.toUpperCase()}`, 'info');
+          this.hudKeys.topbar = '';
+          break;
+        }
+        case 'btnQuickSave':
+          if (saveGameSnapshot(engine)) engine.notify('Spel opgeslagen!', 'good');
+          else engine.notify('Opslaan mislukt.', 'warn');
+          break;
+        case 'btnCycleGfx':
+          this.gfxQuality = this.cb.onCycleGraphics();
+          engine.notify(`Graphics: ${this.gfxQuality.toUpperCase()}`, 'info');
+          this.hudKeys.topbar = '';
+          break;
+        case 'btnCycleLayout': {
+          const order: HudLayoutMode[] = ['default', 'classic', 'compact'];
+          this.hudLayout = order[(order.indexOf(this.hudLayout) + 1) % order.length];
+          const shell = document.getElementById('gameShell');
+          if (shell) shell.className = `game-shell layout-${this.hudLayout}`;
+          this.hudMountedLayout = null;
+          break;
+        }
+        case 'btnPause':
+          engine.paused = !engine.paused;
+          this.hudKeys.topbar = '';
+          break;
+        case 'btnMute': {
+          const muted = this.cb.onToggleMute();
+          engine.notify(muted ? 'Geluid gedempt.' : 'Geluid ingeschakeld.', 'info');
+          break;
+        }
+        case 'btnLangHud':
+          toggleLang();
+          this.invalidateHud();
+          break;
+        case 'btnMenu': this.cb.onExitToMenu(); break;
+        case 'btnOpenAgeUp':
+          this.showAgeUpModal = true;
+          this.renderModals(engine);
+          break;
+        case 'btnOpenIdolatry':
+          this.showIdolatryModal = true;
+          this.renderModals(engine);
+          break;
+        case 'btnAutoWork':
+          engine.autoAssignIdleWorkers(0);
+          break;
+        case 'btnGatherFood':
+          if (this.activeWorkerIds.length > 0) engine.commandGatherNearest(0, this.activeWorkerIds, 'food');
+          break;
+        case 'btnGatherWood':
+          if (this.activeWorkerIds.length > 0) engine.commandGatherNearest(0, this.activeWorkerIds, 'wood');
+          break;
+        case 'btnGatherMetal':
+          if (this.activeWorkerIds.length > 0) engine.commandGatherNearest(0, this.activeWorkerIds, 'metal');
+          break;
+        case 'btnGatherGold':
+          if (this.activeWorkerIds.length > 0) engine.commandGatherNearest(0, this.activeWorkerIds, 'gold');
+          break;
+        case 'btnHeroSmall':
+          if (this.activePrimaryUnitId) engine.triggerHeroAbility(0, this.activePrimaryUnitId, false);
+          break;
+        case 'btnHeroLarge':
+          if (this.activePrimaryUnitId) engine.triggerHeroAbility(0, this.activePrimaryUnitId, true);
+          break;
+        case 'btnUnpack':
+          if (this.activePrimaryUnitId) engine.unpackCaravan(0, this.activePrimaryUnitId);
+          break;
+        case 'btnPackBldg':
+          if (this.activeSelBldgId) engine.packBuilding(0, this.activeSelBldgId);
+          break;
+        case 'btnUngarrison':
+          if (this.activeSelBldgId) engine.ungarrisonBuilding(0, this.activeSelBldgId);
+          break;
+      }
     });
 
-    document.querySelectorAll('[data-train]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const uid = (btn as HTMLElement).dataset.train!;
-        if (selBldgId) engine.queueUnit(0, selBldgId, uid);
-      });
-    });
+    this.bindMinimapClick();
+  }
 
-    document.querySelectorAll('[data-tech]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const tid = (btn as HTMLElement).dataset.tech!;
-        if (selBldgId) engine.queueTech(0, selBldgId, tid);
-      });
-    });
-
-    document.querySelectorAll('[data-decree]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const did = (el as HTMLElement).dataset.decree!;
-        const ok = engine.triggerDecree(0, did, false);
-        if (!ok) engine.triggerDecree(0, did, true); // fallback to gold if Trouw insufficient
-      });
-    });
-
+  private bindMinimapClick(): void {
     const mini = document.getElementById('minimapCanvas');
     mini?.addEventListener('click', (e) => {
+      const engine = this.activeEngineRef;
+      if (!engine) return;
       const rect = mini.getBoundingClientRect();
       const nx = (e.clientX - rect.left) / rect.width - 0.5;
       const nz = (e.clientY - rect.top) / rect.height - 0.5;

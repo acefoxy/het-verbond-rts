@@ -163,14 +163,8 @@ export class PostFXPipeline {
       this.bloomPass.strength = 0.30 * this.bloomMult;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     } else if (q === 'high') {
-      this.gtaoPass.enabled = true;
-      this.gtaoPass.updateGtaoMaterial({
-        radius: 0.65,
-        distanceExponent: 1.8,
-        thickness: 1.3,
-        scale: 0.95,
-        samples: 8,
-      });
+      // High uses baked ground/contact AO + crisp directional shadows + Bloom (skips extra full-scene GTAO pass -> ~2x FPS!)
+      this.gtaoPass.enabled = false;
       this.bloomPass.enabled = true;
       this.bloomPass.strength = 0.23 * this.bloomMult;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));

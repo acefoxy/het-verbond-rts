@@ -376,7 +376,7 @@ export class WorldMapView {
         isSat
           ? `
         <!-- 4K Satellite-Painted Topographic Relief Base (Matches Reference Panel 11!) -->
-        <image href="./textures/worldmap_satellite.jpg" x="0" y="0" width="1200" height="680" preserveAspectRatio="none"/>
+        <image href="./textures/worldmap_satellite.webp" x="0" y="0" width="1200" height="680" preserveAspectRatio="none"/>
         <!-- Subtle warm cinematic ocean & relief contrast vignette -->
         <rect x="0" y="0" width="1200" height="680" fill="url(#wmVignette)" pointer-events="none"/>
         <!-- Drifting Translucent High-Altitude Cloud Wisps -->
@@ -390,7 +390,7 @@ export class WorldMapView {
       `
           : `
         <rect x="0" y="0" width="1200" height="680" fill="url(#wmParchment)"/>
-        <image href="./textures/worldmap_satellite.jpg" x="0" y="0" width="1200" height="680" preserveAspectRatio="none" opacity="0.26" style="filter:sepia(0.92) contrast(0.95)"/>
+        <image href="./textures/worldmap_satellite.webp" x="0" y="0" width="1200" height="680" preserveAspectRatio="none" opacity="0.26" style="filter:sepia(0.92) contrast(0.95)"/>
       `
       }
 

@@ -3,10 +3,11 @@ import { MAP_TYPES } from '../data/ages';
 import { BuildingKind, CameraPreset, ResourceNode, WaterPoint } from '../data/types';
 import { GameEngine } from '../engine/GameEngine';
 import { AtmosphereController } from './AtmosphereController';
-import { createDetailedBuilding } from './BuildingFactory';
+import { clearBuildingBlueprintCache, createDetailedBuilding } from './BuildingFactory';
 import { buildRichEnvironment, createDetailedTree, createReflectiveWaterDisc, EnvironmentHandles } from './EnvironmentBuilder';
 import { FireSmokeFX } from './FireSmokeFX';
 import { FogOfWar } from './FogOfWar';
+import { disposeObject3D } from './MeshOptimizer';
 import { modelRegistry } from './ModelRegistry';
 import { AtmospherePreset, GraphicsQuality, PostFXPipeline } from './PostFX';
 import { getPBRMaterials } from './TextureAtlas';
@@ -42,8 +43,10 @@ export class WorldRenderer {
   private waterMeshes = new Map<string, THREE.Group>();
   private projectileMeshes = new Map<string, THREE.Object3D>();
   private effectMeshes = new Map<string, THREE.Group>();
-  private workParticles: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; maxLife: number }[] = [];
-  private particleAccum = 0;
+  private workParticles: { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; color: number; life: number; maxLife: number }[] = [];
+  private workParticleMesh!: THREE.InstancedMesh;
+  private workDummy = new THREE.Object3D();
+  private workColor = new THREE.Color();
   private ghostMesh: THREE.Group | null = null;
   private ghostKind: BuildingKind | null = null;
 
@@ -98,6 +101,13 @@ export class WorldRenderer {
       this.engine
     );
     this.fireSmoke = new FireSmokeFX(this.scene);
+    // Pooled 1-draw-call InstancedMesh for wood chips, sparks & stone dust (0 per-particle allocations!)
+    const wpGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+    const wpMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.workParticleMesh = new THREE.InstancedMesh(wpGeo, wpMat, 80);
+    this.workParticleMesh.count = 0;
+    this.workParticleMesh.frustumCulled = false;
+    this.scene.add(this.workParticleMesh);
     this.setGraphicsQuality('high');
     this.initWeatherParticles();
     this.focusOnPlayerBase();
@@ -301,6 +311,7 @@ export class WorldRenderer {
     for (const [id, g] of this.waterMeshes) {
       if (!activeIds.has(id)) {
         this.scene.remove(g);
+        disposeObject3D(g);
         this.waterMeshes.delete(id);
       }
     }
@@ -361,6 +372,7 @@ export class WorldRenderer {
     for (const [id, g] of this.nodeMeshes) {
       if (!activeIds.has(id)) {
         this.scene.remove(g);
+        disposeObject3D(g);
         this.nodeMeshes.delete(id);
       }
     }
@@ -437,7 +449,10 @@ export class WorldRenderer {
       activeIds.add(b.id);
       const entry = this.buildingMeshes.get(b.id);
       if (!entry || entry.ageVisual !== b.ageVisual || entry.completed !== b.completed) {
-        if (entry) this.scene.remove(entry.group);
+        if (entry) {
+          this.scene.remove(entry.group);
+          disposeObject3D(entry.group);
+        }
         const p = this.engine.players[b.owner];
         const group = createDetailedBuilding(b.kind, p ? p.faction : 'juda', b.ageVisual, b.completed);
         this.buildingMeshes.set(b.id, { group, ageVisual: b.ageVisual, completed: b.completed });
@@ -495,6 +510,7 @@ export class WorldRenderer {
         // Dramatic fire & smoke burst when a building is destroyed!
         this.fireSmoke.spawnExplosion(entry.group.position.x, entry.group.position.y, entry.group.position.z, 1.35);
         this.scene.remove(entry.group);
+        disposeObject3D(entry.group);
         this.buildingMeshes.delete(id);
       }
     }
@@ -639,6 +655,7 @@ export class WorldRenderer {
     for (const [id, g] of this.unitMeshes) {
       if (!activeIds.has(id)) {
         this.scene.remove(g);
+        disposeObject3D(g);
         this.unitMeshes.delete(id);
       }
     }
@@ -689,6 +706,7 @@ export class WorldRenderer {
     for (const [id, m] of this.projectileMeshes) {
       if (!activePr.has(id)) {
         this.scene.remove(m);
+        disposeObject3D(m);
         this.projectileMeshes.delete(id);
       }
     }
@@ -732,6 +750,7 @@ export class WorldRenderer {
     for (const [id, m] of this.effectMeshes) {
       if (!activeFx.has(id)) {
         this.scene.remove(m);
+        disposeObject3D(m);
         this.effectMeshes.delete(id);
       }
     }
@@ -759,6 +778,7 @@ export class WorldRenderer {
     for (const [id, m] of this.clickMarkerMeshes) {
       if (!activeCm.has(id)) {
         this.scene.remove(m);
+        disposeObject3D(m);
         this.clickMarkerMeshes.delete(id);
       }
     }
@@ -822,59 +842,76 @@ export class WorldRenderer {
   };
 
   private spawnWorkParticle(x: number, y: number, z: number, color: number): void {
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.14, 0.14),
-      new THREE.MeshBasicMaterial({ color })
-    );
-    mesh.position.set(x, y, z);
-    this.scene.add(mesh);
+    if (this.workParticles.length >= 80) return;
     this.workParticles.push({
-      mesh,
+      x, y, z,
       vx: (Math.random() - 0.5) * 3.2,
       vy: 2.0 + Math.random() * 2.4,
       vz: (Math.random() - 0.5) * 3.2,
+      rx: 0,
+      ry: 0,
+      color,
       life: 0,
       maxLife: 0.45 + Math.random() * 0.2,
     });
   }
 
   private updateWorkParticles(dt: number): void {
-    this.particleAccum += dt;
-    for (const p of this.workParticles) {
+    let write = 0;
+    for (let i = 0; i < this.workParticles.length; i++) {
+      const p = this.workParticles[i];
       p.life += dt;
+      if (p.life >= p.maxLife) continue;
       p.vy -= 9.5 * dt;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
-      p.mesh.rotation.x += 7 * dt;
-      p.mesh.rotation.y += 5 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.rx += 7 * dt;
+      p.ry += 5 * dt;
       const s = Math.max(0.01, 1 - p.life / p.maxLife);
-      p.mesh.scale.setScalar(s);
+      this.workDummy.position.set(p.x, p.y, p.z);
+      this.workDummy.rotation.set(p.rx, p.ry, 0);
+      this.workDummy.scale.setScalar(s);
+      this.workDummy.updateMatrix();
+      this.workParticleMesh.setMatrixAt(write, this.workDummy.matrix);
+      this.workParticleMesh.setColorAt(write, this.workColor.setHex(p.color));
+      this.workParticles[write] = p;
+      write++;
     }
-    this.workParticles = this.workParticles.filter((p) => {
-      if (p.life >= p.maxLife) {
-        this.scene.remove(p.mesh);
-        return false;
-      }
-      return true;
-    });
+    this.workParticles.length = write;
+    this.workParticleMesh.count = write;
+    if (write > 0) {
+      this.workParticleMesh.instanceMatrix.needsUpdate = true;
+      if (this.workParticleMesh.instanceColor) this.workParticleMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   private refreshCachedMeshes(): void {
-    for (const [, entry] of this.buildingMeshes) this.scene.remove(entry.group);
+    clearBuildingBlueprintCache();
+    for (const [, entry] of this.buildingMeshes) {
+      this.scene.remove(entry.group);
+      disposeObject3D(entry.group);
+    }
     this.buildingMeshes.clear();
-    for (const [, g] of this.nodeMeshes) this.scene.remove(g);
+    for (const [, g] of this.nodeMeshes) {
+      this.scene.remove(g);
+      disposeObject3D(g);
+    }
     this.nodeMeshes.clear();
-    for (const [, g] of this.waterMeshes) this.scene.remove(g);
+    for (const [, g] of this.waterMeshes) {
+      this.scene.remove(g);
+      disposeObject3D(g);
+    }
     this.waterMeshes.clear();
-    for (const [, g] of this.unitMeshes) this.scene.remove(g);
-    this.unitMeshes.clear();
+    // Units don't depend on Poly Haven GLTFs -> no need to tear down & recreate all units on model load!
   }
 
   public dispose(): void {
     this.unsubModels?.();
     this.fireSmoke?.dispose();
     this.postFX?.dispose();
+    this.workParticleMesh?.geometry.dispose();
+    (this.workParticleMesh?.material as THREE.Material)?.dispose();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
