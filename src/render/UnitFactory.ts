@@ -339,13 +339,66 @@ export function createDetailedUnit(u: EntityUnit, factionId: FactionId, hasIron:
       ramHead.position.set(0, 0.92, 2.9);
       g.add(ramHead);
     }
-  } else if (uDef?.role === 'caravan' && modelRegistry.has('caravan')) {
-    const cart = modelRegistry.instantiate('caravan', 2.4, fDef.teamColorNum);
-    if (cart) g.add(cart);
-  } else if (uDef?.role === 'chariot' || uDef?.role === 'cavalry' || uDef?.role === 'camel' || uDef?.role === 'caravan') {
+  } else if (uDef?.role === 'caravan') {
+    // Authentic Biblical Pack Donkey / Caravan Camel laden with rolled Bedouin tent & woven saddlebags!
+    const bodyGroup = new THREE.Group();
+    bodyGroup.name = 'bodyAnim';
+    const donkeyMat = new THREE.MeshStandardMaterial({ color: 0x8f7a64, roughness: 0.88 });
+    const rugMat = new THREE.MeshStandardMaterial({ color: 0x9c3324, roughness: 0.9 });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.92, 7, 10), donkeyMat);
+    torso.rotation.x = Math.PI / 2;
+    torso.position.set(0, 0.9, 0);
+    torso.castShadow = true;
+    bodyGroup.add(torso);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.62, 8), donkeyMat);
+    neck.position.set(0, 1.24, 0.58);
+    neck.rotation.x = 0.45;
+    bodyGroup.add(neck);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.48), donkeyMat);
+    head.position.set(0, 1.48, 0.85);
+    head.rotation.x = 0.25;
+    bodyGroup.add(head);
+
+    // Iconic long donkey ears!
+    for (const sx of [-0.09, 0.09]) {
+      const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.34, 6), donkeyMat);
+      ear.position.set(sx, 1.72, 0.72);
+      ear.rotation.z = sx > 0 ? -0.25 : 0.25;
+      bodyGroup.add(ear);
+    }
+
+    for (const [lx, lz, nm] of [[-0.2, -0.36, 'legL'], [0.2, -0.36, 'legR'], [-0.2, 0.36, 'armL'], [0.2, 0.36, 'armR']] as const) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.052, 0.78, 6), donkeyMat);
+      leg.name = nm;
+      leg.position.set(lx, 0.4, lz);
+      bodyGroup.add(leg);
+    }
+
+    // Woven crimson saddle blanket + twin side pannier packs + rolled tent bundle on top
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.48, 0.72), rugMat);
+    blanket.position.set(0, 0.98, 0);
+    bodyGroup.add(blanket);
+
+    for (const sx of [-0.46, 0.46]) {
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.62), mats.wood);
+      pack.position.set(sx, 0.95, 0);
+      pack.castShadow = true;
+      bodyGroup.add(pack);
+    }
+    const tentRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.05, 10), u.packedBuildingKind ? mats.tentCloth : teamMat);
+    tentRoll.rotation.z = Math.PI / 2;
+    tentRoll.position.set(0, 1.38, -0.05);
+    tentRoll.castShadow = true;
+    bodyGroup.add(tentRoll);
+
+    g.add(bodyGroup);
+  } else if (uDef?.role === 'chariot' || uDef?.role === 'cavalry' || uDef?.role === 'camel') {
     const isCamel = uDef.role === 'camel';
     const isChariot = uDef.role === 'chariot';
-    const animalColor = isCamel ? 0xc49f64 : uDef.role === 'caravan' ? 0x7a6b5e : 0x5c3820;
+    const animalColor = isCamel ? 0xc49f64 : 0x5c3820;
     const animalMat = new THREE.MeshStandardMaterial({ color: animalColor, roughness: 0.82 });
 
     const bodyGroup = new THREE.Group();

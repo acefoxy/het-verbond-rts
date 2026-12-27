@@ -173,9 +173,9 @@ function addTerrainScatter(scene: THREE.Scene, engine: GameEngine, mats: ReturnT
 
     const y = engine.getElevationAt(sx, sz);
     if (i % 2 === 0 && rIdx < count) {
-      dummy.position.set(sx, y + 0.1, sz);
-      dummy.scale.set(0.85 + (i % 5) * 0.3, 0.42 + (i % 3) * 0.2, 0.8 + (i % 4) * 0.25);
-      dummy.rotation.set(0.2 * (i % 3), i * 1.1, 0.15 * (i % 2));
+      dummy.position.set(sx, y + 0.04, sz);
+      dummy.scale.set(0.75 + (i % 5) * 0.25, 0.58 + (i % 3) * 0.26, 0.72 + (i % 4) * 0.22);
+      dummy.rotation.set(0.25 * (i % 3), i * 1.1, 0.18 * (i % 2));
       dummy.updateMatrix();
       rockInst.setMatrixAt(rIdx++, dummy.matrix);
     } else if (bIdx < count && (t === 'grass' || t === 'fertile' || t === 'hill')) {

@@ -1,12 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-export type ModelKey = 'palm_tree' | 'market' | 'caravan' | 'boulder' | 'fern' | 'amphora' | 'barrel';
+export type ModelKey = 'palm_tree' | 'market' | 'boulder' | 'fern' | 'amphora' | 'barrel';
 
 const MODEL_FILES: Record<ModelKey, string> = {
   palm_tree: './models/palm_tree.glb',
   market: './models/market.glb',
-  caravan: './models/caravan.glb',
   boulder: './models/ph/boulder_01/boulder_01_1k.gltf',
   fern: './models/ph/fern_02/fern_02_1k.gltf',
   amphora: './models/ph/antique_ceramic_vase_01/antique_ceramic_vase_01_1k.gltf',

@@ -5,17 +5,17 @@ import { getPBRMaterials } from './TextureAtlas';
 
 /**
  * Furka-inspired GPU Multi-Texture Splat + Slope-Cliff Terrain Material.
- * Hooks into MeshStandardMaterial via onBeforeCompile so it retains full
- * Three.js directional PCF shadows, HDRI IBL reflections, and atmospheric fog,
- * while blending 4 real 1K Poly Haven photographic PBR scans (Sand, Grass, Cliff Rock, Dirt Road)
- * plus automatic wet-shoreline specular sheen & steep-slope cliff blending!
+ * Channels of uSplat (ALWAYS opaque alpha=255 so 2D canvas never premultiplies RGB to 0!):
+ *   R = Grass / Fertile weight
+ *   G = Beaten Earth Road weight
+ *   B = Wet Shoreline sheen weight
+ *   Sand weight is computed cleanly as max(0.0, 1.0 - R - G).
  */
 export function createPhotorealTerrainMaterial(engine: GameEngine, totalSize: number): THREE.MeshStandardMaterial {
   const mats = getPBRMaterials();
   const mapInfo = MAP_TYPES[engine.config.mapType];
   const size = engine.mapSize;
 
-  // Build RGBA splat weight map: R = sand, G = grass/fertile, B = road, A = wet shoreline sheen
   const sSize = 256;
   const c = document.createElement('canvas');
   c.width = sSize;
@@ -30,71 +30,72 @@ export function createPhotorealTerrainMaterial(engine: GameEngine, totalSize: nu
       const wz = (py / sSize - 0.5) * totalSize;
       const t = engine.getTerrainAt(wx, wz);
 
-      let sandW = 0;
       let grassW = 0;
       let roadW = 0;
       let wetW = 0;
 
-      if (t === 'sand') sandW = 1.0;
-      else if (t === 'grass' || t === 'fertile') grassW = 1.0;
-      else if (t === 'road') roadW = 1.0;
+      if (t === 'grass' || t === 'fertile') grassW = 1.0;
+      else if (t === 'road') roadW = 0.92;
       else if (t === 'water') {
         roadW = 0.85;
         wetW = 1.0;
       } else if (t === 'hill') {
-        sandW = mapInfo.isDesert ? 0.6 : 0.3;
-        grassW = mapInfo.isDesert ? 0.25 : 0.55;
+        grassW = mapInfo.isDesert ? 0.12 : 0.65;
       }
 
-      // Wet shoreline transition near river
-      if (mapInfo.hasRiver && Math.abs(wx) < 11.5) {
-        const nearR = Math.max(0, 1 - Math.abs(wx) / 11.5);
+      // Wet shoreline & lush green bank near river
+      if (mapInfo.hasRiver && Math.abs(wx) < 12.5) {
+        const nearR = Math.max(0, 1 - Math.abs(wx) / 12.5);
         wetW = Math.max(wetW, nearR * 0.9);
-        grassW = Math.min(1, grassW + nearR * 0.5);
+        grassW = Math.min(1, grassW + nearR * 0.75);
       }
 
-      // Lush grass & wet edge around every water point / oasis
+      // Oasis & well lush green rim + wet center
       for (const wp of engine.waterPoints) {
         const dist = Math.hypot(wx - wp.x, wz - wp.z);
-        if (dist < wp.radius * 0.8) {
-          const f = 1 - dist / (wp.radius * 0.8);
-          grassW = Math.min(1, grassW + f * 0.95);
-          sandW = Math.max(0, sandW * (1 - f * 0.8));
-          if (dist < 6.0) wetW = Math.max(wetW, (1 - dist / 6.0) * 0.95);
+        if (dist < wp.radius * 0.75) {
+          const f = 1 - dist / (wp.radius * 0.75);
+          grassW = Math.min(1, grassW + f * 0.85);
+          if (dist < 4.5) wetW = Math.max(wetW, (1 - dist / 4.5) * 0.85);
         }
       }
 
       // Beaten earth trade path linking bases
       const lineDist = Math.abs((wz + 32) - (-64 / 80) * (wx - 40)) / 1.28;
-      if (Math.abs(wx) < 42 && Math.abs(wz) < 36 && lineDist < 3.4) {
-        roadW = Math.max(roadW, (1 - lineDist / 3.4) * 0.78);
+      if (Math.abs(wx) < 42 && Math.abs(wz) < 36 && lineDist < 3.2) {
+        roadW = Math.max(roadW, (1 - lineDist / 3.2) * 0.72);
       }
 
       const idx = (py * sSize + px) * 4;
-      d[idx] = Math.min(255, Math.round(sandW * 255));
-      d[idx + 1] = Math.min(255, Math.round(grassW * 255));
-      d[idx + 2] = Math.min(255, Math.round(roadW * 255));
-      d[idx + 3] = Math.min(255, Math.round(wetW * 255));
+      d[idx] = Math.min(255, Math.round(grassW * 255));
+      d[idx + 1] = Math.min(255, Math.round(roadW * 255));
+      d[idx + 2] = Math.min(255, Math.round(wetW * 255));
+      d[idx + 3] = 255; // CRITICAL: Always opaque so canvas blur never premultiplies RGB to black!
     }
   }
   ctx.putImageData(img, 0, 0);
 
-  // Smooth the weight map slightly so biome borders blend organically
   const smoothC = document.createElement('canvas');
   smoothC.width = sSize;
   smoothC.height = sSize;
   const sCtx = smoothC.getContext('2d')!;
+  sCtx.fillStyle = '#000000';
+  sCtx.fillRect(0, 0, sSize, sSize);
   sCtx.filter = 'blur(3px)';
   sCtx.drawImage(c, 0, 0);
 
   const splatTex = new THREE.CanvasTexture(smoothC);
+  splatTex.flipY = false; // Align canvas py=0 (-Z) directly with splatUv.y=0 (-Z)!
+  splatTex.wrapS = THREE.ClampToEdgeWrapping;
+  splatTex.wrapT = THREE.ClampToEdgeWrapping;
   splatTex.minFilter = THREE.LinearFilter;
   splatTex.magFilter = THREE.LinearFilter;
+  splatTex.needsUpdate = true;
 
   const mat = new THREE.MeshStandardMaterial({
     roughness: 0.9,
-    metalness: 0.04,
-    envMapIntensity: 0.95,
+    metalness: 0.03,
+    envMapIntensity: 0.9,
   });
 
   mat.onBeforeCompile = (shader) => {
@@ -139,27 +140,31 @@ export function createPhotorealTerrainMaterial(engine: GameEngine, totalSize: nu
         '#include <map_fragment>',
         `vec2 splatUv = (vWorldPos.xz / uTotalSize) + 0.5;
          vec4 w = texture2D(uSplat, splatUv);
+         float grassW = w.r;
+         float roadW  = w.g;
+         float wetW   = w.b;
+         float sandW  = max(0.0, 1.0 - min(1.0, grassW + roadW));
 
-         // Dual-scale anti-tiling UV sampling for photographic micro & macro detail
+         // Dual-scale anti-tiling UV sampling + wind-swept dune warmth variation
          vec2 uvNear = vWorldPos.xz * 0.085;
-         vec2 uvFar  = vWorldPos.xz * 0.023;
-         vec3 sandCol  = mix(texture2D(uSandDiff, uvNear).rgb,  texture2D(uSandDiff, uvFar).rgb,  0.35);
-         vec3 grassCol = mix(texture2D(uGrassDiff, uvNear).rgb, texture2D(uGrassDiff, uvFar).rgb, 0.35);
-         vec3 cliffCol = mix(texture2D(uCliffDiff, uvNear * 0.9).rgb, texture2D(uCliffDiff, uvFar * 0.9).rgb, 0.35);
-         vec3 roadCol  = mix(texture2D(uRoadDiff, uvNear * 1.1).rgb,  texture2D(uRoadDiff, uvFar).rgb,  0.3);
+         vec2 uvFar  = vWorldPos.xz * 0.022;
+         float duneWave = 0.93 + 0.14 * sin(vWorldPos.x * 0.055 + sin(vWorldPos.z * 0.045) * 1.8);
+         vec3 sandCol  = mix(texture2D(uSandDiff, uvNear).rgb,  texture2D(uSandDiff, uvFar).rgb,  0.35) * vec3(1.36, 1.18, 0.84) * duneWave;
+         vec3 grassCol = mix(texture2D(uGrassDiff, uvNear).rgb, texture2D(uGrassDiff, uvFar).rgb, 0.35) * vec3(1.08, 1.18, 0.90);
+         vec3 cliffCol = mix(texture2D(uCliffDiff, uvNear * 0.9).rgb, texture2D(uCliffDiff, uvFar * 0.9).rgb, 0.35) * vec3(1.16, 1.06, 0.90);
+         vec3 roadCol  = mix(texture2D(uRoadDiff, uvNear * 1.1).rgb,  texture2D(uRoadDiff, uvFar).rgb,  0.3) * vec3(1.26, 1.12, 0.88);
 
-         // Base biome mix
-         float sumW = max(0.001, w.r + w.g + w.b);
-         vec3 baseCol = (sandCol * w.r + grassCol * w.g + roadCol * w.b) / sumW;
+         float sumW = max(0.001, sandW + grassW + roadW);
+         vec3 baseCol = (sandCol * sandW + grassCol * grassW + roadCol * roadW) / sumW;
 
-         // Steep slopes & high outer mountains automatically expose sharp photographic cliff rock!
+         // Steep slopes & outer mountains expose sharp photographic rocky cliffs
          float slopeRock = smoothstep(0.92, 0.72, vWorldNorm.y);
          float outerRidge = smoothstep(uPlayHalf - 2.0, uPlayHalf + 18.0, max(abs(vWorldPos.x), abs(vWorldPos.z)));
-         float rockMask = clamp(slopeRock * 1.15 + outerRidge * 0.75, 0.0, 1.0);
-         vec3 finalCol = mix(baseCol, cliffCol * 0.92, rockMask);
+         float rockMask = clamp(slopeRock * 1.1 + outerRidge * 0.72, 0.0, 1.0);
+         vec3 finalCol = mix(baseCol, cliffCol, rockMask);
 
-         // Wet shoreline darkening (like Furka wet asphalt)
-         finalCol = mix(finalCol, finalCol * 0.58, w.a * 0.65);
+         // Subtle wet shoreline darkening
+         finalCol = mix(finalCol, finalCol * 0.65, wetW * 0.55);
 
          diffuseColor.rgb *= finalCol;`
       )
@@ -167,8 +172,7 @@ export function createPhotorealTerrainMaterial(engine: GameEngine, totalSize: nu
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
          vec4 wRough = texture2D(uSplat, (vWorldPos.xz / uTotalSize) + 0.5);
-         // Wet shorelines catch dramatic sky/sun reflections!
-         roughnessFactor = mix(roughnessFactor, 0.16, wRough.a * 0.85);`
+         roughnessFactor = mix(roughnessFactor, 0.18, wRough.b * 0.8);`
       );
   };
 

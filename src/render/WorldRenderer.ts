@@ -368,8 +368,12 @@ export class WorldRenderer {
       const isPalm = MAP_TYPES[this.engine.config.mapType].isDesert;
       g.add(createDetailedTree(isPalm));
     } else if (node.type === 'food') {
-      // Rich harvestable wheat patch + real Poly Haven scanned fern foliage!
-      const patch = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), mats.wheatField);
+      // Soft feathered harvestable wild grain & bush cluster (no hard yellow squares!)
+      const patchMat = mats.wheatField.clone();
+      patchMat.alphaMap = mats.groundDecalAlpha;
+      patchMat.transparent = true;
+      patchMat.depthWrite = false;
+      const patch = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), patchMat);
       patch.rotation.x = -Math.PI / 2;
       patch.position.y = 0.08;
       patch.receiveShadow = true;
