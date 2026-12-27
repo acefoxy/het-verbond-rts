@@ -86,7 +86,7 @@ export class HomeCityScene {
             roughnessMap: mats.phSand.rough,
             roughness: 0.92,
           })
-        : mats.courtyard
+        : mats.limestone
     );
     ground.position.y = -0.7;
     ground.receiveShadow = true;

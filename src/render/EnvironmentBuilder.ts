@@ -12,6 +12,7 @@ export interface EnvironmentHandles {
   sky: Sky;
   waters: Water[];
   grass: GrassField;
+  clouds: THREE.Group;
   sunVec: THREE.Vector3;
 }
 
@@ -88,10 +89,40 @@ export function buildRichEnvironment(scene: THREE.Scene, engine: GameEngine): En
   const grass = new GrassField(engine, 24000);
   scene.add(grass.mesh);
 
-  // 5. Photorealistic Rock Boulders & Scrub Scatter
+  // 5. Photorealistic Rock Boulders, Botanical Shrubs & High-Altitude Drifting Clouds
   addTerrainScatter(scene, engine, mats);
+  const clouds = createHighClouds();
+  scene.add(clouds);
 
-  return { sky, waters, grass, sunVec };
+  return { sky, waters, grass, clouds, sunVec };
+}
+
+function createHighClouds(): THREE.Group {
+  const grp = new THREE.Group();
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 10, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(255, 250, 238, 0.36)');
+  grad.addColorStop(0.55, 'rgba(255, 246, 228, 0.16)');
+  grad.addColorStop(1, 'rgba(255, 246, 228, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const cloudTex = new THREE.CanvasTexture(c);
+  const mat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+
+  for (let i = 0; i < 16; i++) {
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(34 + (i % 4) * 14, 18 + (i % 3) * 8), mat);
+    plane.rotation.x = Math.PI / 2;
+    plane.position.set(
+      (Math.sin(i * 7.3) * 0.5) * 210,
+      54 + (i % 5) * 4,
+      (Math.cos(i * 5.1) * 0.5) * 210
+    );
+    grp.add(plane);
+  }
+  return grp;
 }
 
 export function createReflectiveWaterDisc(
@@ -116,14 +147,18 @@ export function createReflectiveWaterDisc(
 
 function addTerrainScatter(scene: THREE.Scene, engine: GameEngine, mats: ReturnType<typeof getPBRMaterials>): void {
   const count = 240;
-  const rockGeo = new THREE.DodecahedronGeometry(0.55, 1);
-  const bushGeo = new THREE.SphereGeometry(0.62, 8, 7);
+  const rockGeo = new THREE.DodecahedronGeometry(0.52, 2);
+  // Crossed alpha-cutout botanical shrub card geometry (never green blobs!)
+  const shrubGeo = new THREE.PlaneGeometry(1.5, 1.1);
+  shrubGeo.translate(0, 0.48, 0);
 
   const rockInst = new THREE.InstancedMesh(rockGeo, mats.rock, count);
-  const bushInst = new THREE.InstancedMesh(bushGeo, mats.foliage, count);
+  const shrubInstA = new THREE.InstancedMesh(shrubGeo, mats.leafCard, count);
+  const shrubInstB = new THREE.InstancedMesh(shrubGeo, mats.leafCard, count);
   rockInst.castShadow = true;
   rockInst.receiveShadow = true;
-  bushInst.castShadow = true;
+  shrubInstA.castShadow = true;
+  shrubInstB.castShadow = true;
 
   const dummy = new THREE.Object3D();
   let rIdx = 0;
@@ -138,33 +173,42 @@ function addTerrainScatter(scene: THREE.Scene, engine: GameEngine, mats: ReturnT
 
     const y = engine.getElevationAt(sx, sz);
     if (i % 2 === 0 && rIdx < count) {
-      dummy.position.set(sx, y + 0.14, sz);
-      dummy.scale.set(0.8 + (i % 5) * 0.3, 0.45 + (i % 3) * 0.22, 0.8 + (i % 4) * 0.25);
-      dummy.rotation.set(0, i * 1.1, 0);
+      dummy.position.set(sx, y + 0.1, sz);
+      dummy.scale.set(0.85 + (i % 5) * 0.3, 0.42 + (i % 3) * 0.2, 0.8 + (i % 4) * 0.25);
+      dummy.rotation.set(0.2 * (i % 3), i * 1.1, 0.15 * (i % 2));
       dummy.updateMatrix();
       rockInst.setMatrixAt(rIdx++, dummy.matrix);
     } else if (bIdx < count && (t === 'grass' || t === 'fertile' || t === 'hill')) {
-      dummy.position.set(sx, y + 0.3, sz);
-      dummy.scale.set(0.9 + (i % 4) * 0.25, 0.58 + (i % 3) * 0.16, 0.9 + (i % 5) * 0.22);
+      const sc = 0.72 + (i % 4) * 0.24;
+      dummy.position.set(sx, y - 0.04, sz);
+      dummy.scale.set(sc, sc * 0.85, sc);
       dummy.rotation.set(0, i * 0.7, 0);
       dummy.updateMatrix();
-      bushInst.setMatrixAt(bIdx++, dummy.matrix);
+      shrubInstA.setMatrixAt(bIdx, dummy.matrix);
+      dummy.rotation.set(0, i * 0.7 + Math.PI / 2, 0);
+      dummy.updateMatrix();
+      shrubInstB.setMatrixAt(bIdx++, dummy.matrix);
     }
   }
 
   rockInst.count = rIdx;
-  bushInst.count = bIdx;
+  shrubInstA.count = bIdx;
+  shrubInstB.count = bIdx;
   scene.add(rockInst);
-  scene.add(bushInst);
+  scene.add(shrubInstA);
+  scene.add(shrubInstB);
 }
 
-/** Painterly multi-canopy Mediterranean tree or real CC0 GLB Date Palm */
+/**
+ * Photorealistic Mediterranean Olive/Cedar Tree with gnarled bark trunk,
+ * branching boughs, and layered alpha-cutout botanical leaf cards (AoE IV style!).
+ */
 export function createDetailedTree(isPalm = false): THREE.Group {
   const mats = getPBRMaterials();
   const g = new THREE.Group();
 
   if (isPalm) {
-    const glbPalm = modelRegistry.instantiate('palm_tree', 5.4);
+    const glbPalm = modelRegistry.instantiate('palm_tree', 5.6);
     if (glbPalm) {
       g.add(glbPalm);
       return g;
@@ -192,26 +236,54 @@ export function createDetailedTree(isPalm = false): THREE.Group {
       g.add(frond);
     }
   } else {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.36, 2.4, 8), mats.bark);
-    trunk.position.y = 1.2;
+    // Gnarled root flare & textured bark trunk
+    const roots = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.52, 0.8, 8), mats.bark);
+    roots.position.y = 0.38;
+    roots.castShadow = true;
+    g.add(roots);
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 2.5, 8), mats.bark);
+    trunk.position.set(0.05, 1.55, 0);
+    trunk.rotation.z = -0.06;
     trunk.castShadow = true;
     g.add(trunk);
 
-    const offsets: [number, number, number, number][] = [
-      [0, 3.0, 0, 1.4],
-      [0.82, 2.5, 0.46, 1.05],
-      [-0.78, 2.55, 0.52, 0.98],
-      [0.36, 2.6, -0.82, 1.08],
-      [-0.56, 2.4, -0.56, 0.92],
-      [0.16, 3.55, 0.1, 0.88],
+    // 3 diverging wooden boughs
+    const boughAngles = [0.4, 2.5, 4.6];
+    for (const ba of boughAngles) {
+      const bough = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1.45, 6), mats.bark);
+      bough.position.set(Math.cos(ba) * 0.45, 2.65, Math.sin(ba) * 0.45);
+      bough.rotation.z = -Math.cos(ba) * 0.65;
+      bough.rotation.x = Math.sin(ba) * 0.65;
+      bough.castShadow = true;
+      g.add(bough);
+    }
+
+    // Layered crossed botanical alpha-cutout leaf cards (crisp real leaf silhouettes!)
+    const cardSpots: [number, number, number, number][] = [
+      [0, 3.65, 0, 2.9],
+      [0.95, 3.05, 0.55, 2.3],
+      [-0.9, 3.15, 0.45, 2.25],
+      [0.3, 3.1, -0.95, 2.35],
+      [-0.65, 2.95, -0.65, 2.1],
+      [0.1, 4.3, 0.05, 2.0],
     ];
-    for (const [ox, oy, oz, rad] of offsets) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(rad, 10, 9), mats.foliage);
-      puff.scale.set(1.15, 0.78, 1.1);
-      puff.position.set(ox, oy, oz);
-      puff.castShadow = true;
-      puff.receiveShadow = true;
-      g.add(puff);
+    const cardGeo = new THREE.PlaneGeometry(1, 1);
+    for (let i = 0; i < cardSpots.length; i++) {
+      const [cx, cy, cz, sz] = cardSpots[i];
+      for (let p = 0; p < 3; p++) {
+        const card = new THREE.Mesh(cardGeo, mats.leafCard);
+        card.scale.setScalar(sz);
+        card.position.set(cx, cy, cz);
+        card.rotation.set(
+          p === 2 ? Math.PI / 2.2 : (i % 2 === 0 ? 0.22 : -0.22),
+          (p * Math.PI) / 3 + i * 0.5,
+          0
+        );
+        card.castShadow = true;
+        card.receiveShadow = true;
+        g.add(card);
+      }
     }
   }
   return g;

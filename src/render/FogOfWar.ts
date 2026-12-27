@@ -16,7 +16,7 @@ export class FogOfWar {
   private mapSize: number;
   private accum = 0;
 
-  constructor(mapSize: number, scene: THREE.Scene) {
+  constructor(mapSize: number, scene: THREE.Scene, getElevation?: (x: number, z: number) => number) {
     this.mapSize = mapSize;
     this.state = new Uint8Array(this.gridSize * this.gridSize);
 
@@ -29,16 +29,26 @@ export class FogOfWar {
     this.texture.minFilter = THREE.LinearFilter;
     this.texture.magFilter = THREE.LinearFilter;
 
-    const geo = new THREE.PlaneGeometry(mapSize + 12, mapSize + 12);
+    // Terrain-conforming subdivided shroud mesh so Fog of War drapes smoothly over hills & cliffs!
+    const geo = new THREE.PlaneGeometry(mapSize + 12, mapSize + 12, 68, 68);
     geo.rotateX(-Math.PI / 2);
+    if (getElevation) {
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        pos.setY(i, getElevation(x, z) + 0.95);
+      }
+      geo.computeVertexNormals();
+    }
     const mat = new THREE.MeshBasicMaterial({
       map: this.texture,
       transparent: true,
       depthWrite: false,
-      opacity: 0.85,
+      opacity: 0.78,
     });
     this.mesh = new THREE.Mesh(geo, mat);
-    this.mesh.position.y = 3.8;
+    if (!getElevation) this.mesh.position.y = 3.8;
     this.mesh.renderOrder = 20;
     scene.add(this.mesh);
   }

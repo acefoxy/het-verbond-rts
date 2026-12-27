@@ -37,15 +37,13 @@ export function createDetailedBuilding(
   const glbModel = tryCreateGlbBuilding(kind, factionId, age, r);
   if (glbModel) {
     if (kind !== 'wall') {
-      const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(r * 1.15, r * 1.25, 0.2, 16),
-        mats.courtyard
-      );
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(r * 2.8, r * 2.8), mats.courtyard);
+      pad.rotation.x = -Math.PI / 2;
       pad.position.y = 0.08;
       pad.receiveShadow = true;
       g.add(pad);
     }
-    glbModel.position.y = 0.14;
+    glbModel.position.y = 0.06;
     g.add(glbModel);
 
     // Faction pennant pole for instant AoE IV readability
@@ -54,7 +52,8 @@ export function createDetailedBuilding(
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 5.2, 6), mats.wood);
       pole.position.set(r * 0.78, 2.6, r * 0.62);
       g.add(pole);
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.72, 0.06), bannerMat);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.72, 0.05), bannerMat);
+      flag.name = 'bannerFlag';
       flag.position.set(r * 0.78 + 0.65, 4.75, r * 0.62);
       g.add(flag);
     }
@@ -98,16 +97,45 @@ export function createDetailedBuilding(
 
   const darkOpeningMat = new THREE.MeshStandardMaterial({ color: 0x1a120b, roughness: 0.95 });
 
-  // Ground courtyard / foundation pad (anchors building naturally to terrain)
+  // Soft feathered cobblestone ground decal (blends seamlessly into terrain, never a hard round disc!)
   if (kind !== 'farm' && kind !== 'wall') {
-    const pad = new THREE.Mesh(
-      new THREE.CylinderGeometry(r * 1.15, r * 1.25, 0.22, 16),
-      mats.courtyard
-    );
-    pad.position.y = 0.08;
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(r * 2.85, r * 2.85), mats.courtyard);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.07;
     pad.receiveShadow = true;
     g.add(pad);
   }
+
+  // Helper: authentic projecting Near-Eastern cedar ceiling rafters along building roofline
+  const addCedarRafters = (w: number, d: number, y: number) => {
+    for (let x = -w / 2 + 0.45; x <= w / 2 - 0.45; x += 0.75) {
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, d + 0.55, 6), mats.wood);
+      beam.rotation.x = Math.PI / 2;
+      beam.position.set(x, y, 0);
+      beam.castShadow = true;
+      g.add(beam);
+    }
+  };
+
+  // Helper: recessed windows & timber lintels
+  const addWindows = (w: number, d: number, y: number) => {
+    for (const sx of [-w * 0.28, w * 0.28]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.52, 0.14), darkOpeningMat);
+      win.position.set(sx, y, d / 2 + 0.02);
+      g.add(win);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.1, 0.2), mats.wood);
+      lintel.position.set(sx, y + 0.3, d / 2 + 0.04);
+      g.add(lintel);
+    }
+  };
+
+  // Helper: attach real Poly Haven scanned amphorae & barrels for lived-in realism
+  const addScannedProps = (rx: number, rz: number) => {
+    const amp = modelRegistry.instantiate('amphora', 0.78);
+    if (amp) { amp.position.set(rx, 0.05, rz); g.add(amp); }
+    const bar = modelRegistry.instantiate('barrel', 0.92);
+    if (bar) { bar.position.set(-rx, 0.05, rz * 0.9); g.add(bar); }
+  };
 
   const addBattlements = (w: number, d: number, y: number) => {
     const step = 1.05;
@@ -153,13 +181,17 @@ export function createDetailedBuilding(
       sub2.castShadow = true;
       g.add(sub2);
 
-      // Campfire stones + ember
+      // Campfire stones + warm flickering point light
       const fire = new THREE.Mesh(
         new THREE.ConeGeometry(0.28, 0.5, 6),
-        new THREE.MeshStandardMaterial({ color: 0xf27d29, emissive: 0xd94c14, emissiveIntensity: 0.9 })
+        new THREE.MeshStandardMaterial({ color: 0xf58e2e, emissive: 0xe65614, emissiveIntensity: 1.35 })
       );
       fire.position.set(0, 0.35, r * 0.72);
       g.add(fire);
+      const fireLight = new THREE.PointLight(0xff9b42, 3.2, 12);
+      fireLight.position.set(0, 0.9, r * 0.72);
+      g.add(fireLight);
+      addScannedProps(r * 0.65, r * 0.55);
     }
   } else if (kind === 'town_center') {
     // Multi-tiered Near-Eastern Citadel & Courtyard
@@ -170,7 +202,14 @@ export function createDetailedBuilding(
     mainHall.castShadow = true;
     mainHall.receiveShadow = true;
     g.add(mainHall);
+    addCedarRafters(w, w * 0.85, h - 0.15);
+    addWindows(w, w * 0.85, h * 0.62);
     addBattlements(w, w * 0.85, h + 0.15);
+    addScannedProps(w * 0.52, w * 0.42);
+    // Stone entry steps
+    const steps = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.26, 0.7), baseStone);
+    steps.position.set(0.3, 0.13, w * 0.55);
+    g.add(steps);
 
     // Side keep tower
     const keepH = h + 1.8;
@@ -306,6 +345,7 @@ export function createDetailedBuilding(
     const shed = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 1.2), mats.wood);
     shed.position.set(0, 1.35, 1.35);
     g.add(shed);
+    addScannedProps(1.45, 1.25);
   } else if (kind === 'wall' || kind === 'gate') {
     const h = kind === 'gate' ? 3.5 : 2.6;
     const w = r * 1.9;
@@ -364,10 +404,13 @@ export function createDetailedBuilding(
     g.add(table);
     const flame = new THREE.Mesh(
       new THREE.ConeGeometry(0.42, 0.95, 7),
-      new THREE.MeshStandardMaterial({ color: 0xf58b2c, emissive: 0xe05212, emissiveIntensity: 0.95 })
+      new THREE.MeshStandardMaterial({ color: 0xf79a34, emissive: 0xe65812, emissiveIntensity: 1.5 })
     );
     flame.position.y = 1.85;
     g.add(flame);
+    const altarLight = new THREE.PointLight(0xffa445, 4.2, 16);
+    altarLight.position.y = 2.6;
+    g.add(altarLight);
   } else {
     // House, Barracks, Smithy, Stable, Siege Workshop, Market
     const w = r * 1.45;
@@ -386,19 +429,37 @@ export function createDetailedBuilding(
     const door = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.25, 0.18), darkOpeningMat);
     door.position.set(0, 0.72, w * 0.46);
     g.add(door);
+    addCedarRafters(w, w * 0.9, h - 0.12);
+    addWindows(w, w * 0.9, h * 0.65);
 
     if (kind === 'smithy') {
       const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.2, 0.8), baseStone);
       chimney.position.set(w * 0.32, h + 1.0, -w * 0.22);
       chimney.castShadow = true;
       g.add(chimney);
+      const forgeGlow = new THREE.PointLight(0xff6b24, 3.0, 10);
+      forgeGlow.position.set(0.8, 1.0, w * 0.6);
+      g.add(forgeGlow);
+      addScannedProps(w * 0.55, w * 0.45);
+    } else if (kind === 'lumber_camp') {
+      // Stacked harvested cedar logs beside lumber camp
+      for (let i = 0; i < 3; i++) {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.8, 7), mats.wood);
+        log.rotation.z = Math.PI / 2;
+        log.position.set(w * 0.65, 0.22 + (i === 2 ? 0.26 : 0), (i === 2 ? 0 : (i - 0.5) * 0.36));
+        log.castShadow = true;
+        g.add(log);
+      }
+      addScannedProps(-w * 0.55, w * 0.45);
     } else if (kind === 'market') {
       const awning = new THREE.Mesh(new THREE.BoxGeometry(w * 0.95, 0.15, 1.4), bannerMat);
       awning.position.set(0, 1.5, w * 0.6);
       awning.rotation.x = 0.25;
       g.add(awning);
+      addScannedProps(w * 0.55, w * 0.5);
     } else if (kind === 'barracks') {
       addBattlements(w, w * 0.9, h + 0.42);
+      addScannedProps(w * 0.55, w * 0.42);
     }
   }
 
@@ -407,7 +468,8 @@ export function createDetailedBuilding(
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 4.8, 6), mats.wood);
     pole.position.set(r * 0.72, 2.4, r * 0.58);
     g.add(pole);
-    const flag = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.7, 0.06), bannerMat);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.7, 0.05), bannerMat);
+    flag.name = 'bannerFlag';
     flag.position.set(r * 0.72 + 0.62, 4.35, r * 0.58);
     flag.castShadow = true;
     g.add(flag);

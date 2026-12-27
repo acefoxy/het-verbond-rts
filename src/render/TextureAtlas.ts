@@ -28,6 +28,9 @@ export interface PBRMaterialSet {
   leather: THREE.MeshStandardMaterial;
   shieldEmblem: THREE.CanvasTexture;
   waterNormals: THREE.CanvasTexture;
+  leafCard: THREE.MeshStandardMaterial;
+  groundDecalAlpha: THREE.CanvasTexture;
+  plaster: THREE.MeshStandardMaterial;
   // Real 1K Poly Haven photographic PBR sets for GPU terrain shader
   phSand: PolyHavenTexTriplet;
   phGrass: PolyHavenTexTriplet;
@@ -245,6 +248,68 @@ function genShieldEmblem(): THREE.CanvasTexture {
   return toRepeatTex(c, 1, 1, true);
 }
 
+/** Soft radial alpha mask so building courtyards blend smoothly into sand/grass */
+function genGroundDecalAlpha(): THREE.CanvasTexture {
+  const size = 128;
+  const [c, ctx] = createCanvas(size);
+  const g = ctx.createRadialGradient(64, 64, 24, 64, 64, 62);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.65, 'rgba(255,255,255,0.92)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Crisp botanical alpha-cutout olive/cedar branch & leaf cluster card (AoE IV style trees!) */
+function genBotanicalLeafCard(): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = createCanvas(size);
+  const rand = makeNoise2D(313);
+  ctx.clearRect(0, 0, size, size);
+
+  // Dark woody twigs radiating from center
+  ctx.strokeStyle = '#473320';
+  ctx.lineWidth = 4;
+  for (let b = 0; b < 7; b++) {
+    const ang = (b / 7) * Math.PI * 2 + 0.2;
+    ctx.beginPath();
+    ctx.moveTo(128, 128);
+    ctx.lineTo(128 + Math.cos(ang) * 86, 128 + Math.sin(ang) * 86);
+    ctx.stroke();
+  }
+
+  // Hundreds of individual layered olive/Mediterranean leaves with light & shadow tones
+  const palette = ['#28471c', '#355c24', '#46732f', '#5a8839', '#739c48', '#8aad58'];
+  for (let i = 0; i < 360; i++) {
+    const rad = Math.sqrt(rand(i, 1)) * 106;
+    const ang = rand(i, 2) * Math.PI * 2;
+    const lx = 128 + Math.cos(ang) * rad;
+    const ly = 128 + Math.sin(ang) * rad;
+    const leafRot = ang + (rand(i, 3) - 0.5) * 1.4;
+    const len = 10 + rand(i, 4) * 13;
+    const wid = 4 + rand(i, 5) * 5;
+    // Outer leaves brighter (sunlit), inner leaves darker (AO)
+    const shadeIdx = Math.min(palette.length - 1, Math.floor((rad / 108) * 3.5 + rand(i, 6) * 2.5));
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(leafRot);
+    ctx.fillStyle = palette[shadeIdx];
+    ctx.beginPath();
+    ctx.ellipse(0, 0, len, wid, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 let _cached: PBRMaterialSet | null = null;
 
 export function getPBRMaterials(): PBRMaterialSet {
@@ -257,6 +322,10 @@ export function getPBRMaterials(): PBRMaterialSet {
   const phLimestone = loadTriplet('limestone', 2);
   const phWood = loadTriplet('wood', 2);
   const phRoof = loadTriplet('roof', 2);
+  const phFabric = loadTriplet('fabric', 2);
+  const phCobble = loadTriplet('cobble', 2);
+  const phPlaster = loadTriplet('plaster', 2);
+  const groundDecalAlpha = genGroundDecalAlpha();
 
   const tent = genTentCloth();
   const bronzeScale = genScaleArmor('#c99242', '#6b491c');
@@ -273,14 +342,14 @@ export function getPBRMaterials(): PBRMaterialSet {
       envMapIntensity: 0.85,
     }),
     mudbrick: new THREE.MeshStandardMaterial({
-      map: phLimestone.diff,
-      normalMap: phLimestone.nor,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      roughnessMap: phLimestone.rough,
-      color: 0xd4b68c,
-      roughness: 0.95,
+      map: phPlaster.diff,
+      normalMap: phPlaster.nor,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: phPlaster.rough,
+      color: 0xd8be96,
+      roughness: 0.94,
       metalness: 0.02,
-      envMapIntensity: 0.75,
+      envMapIntensity: 0.78,
     }),
     wood: new THREE.MeshStandardMaterial({
       map: phWood.diff,
@@ -302,8 +371,9 @@ export function getPBRMaterials(): PBRMaterialSet {
     }),
     tentCloth: new THREE.MeshStandardMaterial({
       map: tent.map,
-      bumpMap: tent.bump,
-      bumpScale: 0.09,
+      normalMap: phFabric.nor,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: phFabric.rough,
       roughness: 0.94,
       metalness: 0.0,
     }),
@@ -331,11 +401,37 @@ export function getPBRMaterials(): PBRMaterialSet {
     }),
     wheatField: new THREE.MeshStandardMaterial({ map: genWheatField(), roughness: 0.9 }),
     courtyard: new THREE.MeshStandardMaterial({
-      map: phLimestone.diff,
-      normalMap: phLimestone.nor,
-      roughnessMap: phLimestone.rough,
-      color: 0xd9cbb0,
-      roughness: 0.9,
+      map: phCobble.diff,
+      normalMap: phCobble.nor,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      roughnessMap: phCobble.rough,
+      alphaMap: groundDecalAlpha,
+      transparent: true,
+      depthWrite: false,
+      color: 0xe6d9c0,
+      roughness: 0.88,
+    }),
+    linenTunic: new THREE.MeshStandardMaterial({
+      map: genLinenTunic(),
+      normalMap: phFabric.nor,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 0.88,
+    }),
+    leafCard: new THREE.MeshStandardMaterial({
+      map: genBotanicalLeafCard(),
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.82,
+      metalness: 0.0,
+      envMapIntensity: 0.7,
+    }),
+    groundDecalAlpha,
+    plaster: new THREE.MeshStandardMaterial({
+      map: phPlaster.diff,
+      normalMap: phPlaster.nor,
+      roughnessMap: phPlaster.rough,
+      color: 0xe8dac0,
+      roughness: 0.92,
     }),
     scaleArmorBronze: new THREE.MeshStandardMaterial({
       map: bronzeScale.map,
@@ -353,7 +449,6 @@ export function getPBRMaterials(): PBRMaterialSet {
       metalness: 0.88,
       envMapIntensity: 1.4,
     }),
-    linenTunic: new THREE.MeshStandardMaterial({ map: genLinenTunic(), roughness: 0.86 }),
     leather: new THREE.MeshStandardMaterial({ color: 0x4d311c, roughness: 0.82, metalness: 0.05 }),
     shieldEmblem: genShieldEmblem(),
     waterNormals: genWaterNormals(),

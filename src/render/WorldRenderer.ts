@@ -36,8 +36,8 @@ export class WorldRenderer {
   private buildingMeshes = new Map<string, { group: THREE.Group; ageVisual: number; completed: boolean }>();
   private nodeMeshes = new Map<string, THREE.Group>();
   private waterMeshes = new Map<string, THREE.Group>();
-  private projectileMeshes = new Map<string, THREE.Mesh>();
-  private effectMeshes = new Map<string, THREE.Mesh>();
+  private projectileMeshes = new Map<string, THREE.Object3D>();
+  private effectMeshes = new Map<string, THREE.Group>();
   private workParticles: { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; maxLife: number }[] = [];
   private particleAccum = 0;
   private ghostMesh: THREE.Group | null = null;
@@ -77,7 +77,7 @@ export class WorldRenderer {
     this.setupLights();
     applyOutdoorHDRI(this.renderer, this.scene);
     this.env = buildRichEnvironment(this.scene, this.engine);
-    this.fogOfWar = new FogOfWar(this.engine.mapSize, this.scene);
+    this.fogOfWar = new FogOfWar(this.engine.mapSize, this.scene, (x, z) => this.engine.getElevationAt(x, z));
     this.postFX = new PostFXPipeline(
       this.renderer,
       this.scene,
@@ -206,6 +206,11 @@ export class WorldRenderer {
       w.material.uniforms['time'].value += dt * 0.65;
     }
     this.env.grass.update(this.animTime, this.engine.isNight);
+    // Gently drift high-altitude clouds across the sky
+    for (const c of this.env.clouds.children) {
+      c.position.x += dt * 1.1;
+      if (c.position.x > 115) c.position.x = -115;
+    }
     this.updateCamera(dt);
     this.updateLighting();
     this.fogOfWar.update(this.engine, dt);
@@ -363,22 +368,45 @@ export class WorldRenderer {
       const isPalm = MAP_TYPES[this.engine.config.mapType].isDesert;
       g.add(createDetailedTree(isPalm));
     } else if (node.type === 'food') {
-      // Rich harvestable wheat/berry grove
-      const patch = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.6, 0.25, 12), mats.wheatField);
-      patch.position.y = 0.12;
+      // Rich harvestable wheat patch + real Poly Haven scanned fern foliage!
+      const patch = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), mats.wheatField);
+      patch.rotation.x = -Math.PI / 2;
+      patch.position.y = 0.08;
+      patch.receiveShadow = true;
       g.add(patch);
       for (let i = 0; i < 3; i++) {
         const ang = i * 2.1;
-        const bush = new THREE.Mesh(new THREE.SphereGeometry(0.68, 9, 8), mats.foliage);
-        bush.position.set(Math.cos(ang) * 0.65, 0.55, Math.sin(ang) * 0.65);
-        bush.castShadow = true;
-        g.add(bush);
+        const fern = modelRegistry.instantiate('fern', 1.55);
+        if (fern) {
+          fern.position.set(Math.cos(ang) * 0.72, 0.05, Math.sin(ang) * 0.72);
+          fern.rotation.y = ang;
+          g.add(fern);
+        } else {
+          const card = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.0), mats.leafCard);
+          card.position.set(Math.cos(ang) * 0.65, 0.5, Math.sin(ang) * 0.65);
+          card.rotation.y = ang;
+          g.add(card);
+        }
       }
     } else if (node.type === 'metal' || node.type === 'rubble' || node.type === 'gold') {
+      // Real Poly Haven photogrammetry-scanned limestone boulders!
+      const tint = node.type === 'gold' ? 0xf2c64b : node.type === 'rubble' ? 0xd9cab0 : 0x8f9aa6;
+      const metalBoost = node.type === 'gold' ? 0.82 : node.type === 'metal' ? 0.35 : undefined;
+      const b1 = modelRegistry.instantiate('boulder', 2.4, tint, metalBoost);
+      if (b1) {
+        g.add(b1);
+        const b2 = modelRegistry.instantiate('boulder', 1.5, tint, metalBoost);
+        if (b2) {
+          b2.position.set(0.95, 0, 0.6);
+          b2.rotation.y = 1.9;
+          g.add(b2);
+        }
+        return g;
+      }
       const mat = node.type === 'gold' ? mats.goldOre : node.type === 'rubble' ? mats.limestone : mats.rock;
       for (let i = 0; i < 3; i++) {
         const ang = i * 2.1;
-        const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95 - i * 0.15, 1), mat);
+        const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95 - i * 0.15, 2), mat);
         chunk.scale.set(1.25, 0.72, 1.0);
         chunk.position.set(Math.cos(ang) * 0.6, 0.5, Math.sin(ang) * 0.6);
         chunk.castShadow = true;
@@ -410,7 +438,16 @@ export class WorldRenderer {
       const sel = cur.group.getObjectByName('selRing');
       if (sel) sel.visible = b.selected;
 
-      // Smoke & fire particles on damaged buildings (<55% HP)
+      // Animate waving cloth faction banner in the breeze
+      const flag = cur.group.getObjectByName('bannerFlag');
+      if (flag) {
+        flag.rotation.y = Math.sin(this.animTime * 4.2 + b.x * 0.5) * 0.24;
+      }
+
+      // Chimney & campfire smoke on Smithies / Tent Camps + Fire/Smoke on damaged buildings
+      if (b.completed && (b.kind === 'smithy' || b.kind === 'tent_camp') && Math.random() < 0.04 && this.workParticles.length < 75) {
+        this.spawnWorkParticle(b.x + (b.kind === 'smithy' ? 0.8 : 0), y + (b.kind === 'smithy' ? 4.2 : 0.9), b.z, 0x9e958b);
+      }
       if (b.completed && b.hp < b.maxHp * 0.55 && Math.random() < 0.08 && this.workParticles.length < 75) {
         this.spawnWorkParticle(
           b.x + (Math.random() - 0.5) * 2.2,
@@ -569,23 +606,46 @@ export class WorldRenderer {
   }
 
   private syncProjectilesAndEffects(): void {
+    // Real 3D arrows oriented along parabolic flight trajectory!
     const activePr = new Set<string>();
     for (const pr of this.engine.projectiles) {
       activePr.add(pr.id);
       let m = this.projectileMeshes.get(pr.id);
       if (!m) {
-        m = new THREE.Mesh(
-          new THREE.SphereGeometry(0.18, 6, 6),
+        const arrow = new THREE.Group();
+        const shaft = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.03, 0.03, 1.15, 5),
+          new THREE.MeshBasicMaterial({ color: 0x6b4728 })
+        );
+        shaft.rotation.x = Math.PI / 2;
+        arrow.add(shaft);
+        const tip = new THREE.Mesh(
+          new THREE.ConeGeometry(0.08, 0.24, 5),
           new THREE.MeshBasicMaterial({ color: pr.color })
         );
+        tip.rotation.x = Math.PI / 2;
+        tip.position.z = 0.62;
+        arrow.add(tip);
+        const fletch = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.02, 0.22),
+          new THREE.MeshBasicMaterial({ color: 0xf5ecd8 })
+        );
+        fletch.position.z = -0.45;
+        arrow.add(fletch);
+        m = arrow;
         this.projectileMeshes.set(pr.id, m);
         this.scene.add(m);
       }
       const f = Math.min(1, pr.t / pr.duration);
+      const nextF = Math.min(1, f + 0.06);
       const x = pr.x1 + (pr.x2 - pr.x1) * f;
       const z = pr.z1 + (pr.z2 - pr.z1) * f;
-      const arc = Math.sin(f * Math.PI) * 3.8;
-      m.position.set(x, this.engine.getElevationAt(x, z) + 1.5 + arc, z);
+      const yPos = this.engine.getElevationAt(x, z) + 1.5 + Math.sin(f * Math.PI) * 3.8;
+      const nx = pr.x1 + (pr.x2 - pr.x1) * nextF;
+      const nz = pr.z1 + (pr.z2 - pr.z1) * nextF;
+      const ny = this.engine.getElevationAt(nx, nz) + 1.5 + Math.sin(nextF * Math.PI) * 3.8;
+      m.position.set(x, yPos, z);
+      m.lookAt(nx, ny, nz);
     }
     for (const [id, m] of this.projectileMeshes) {
       if (!activePr.has(id)) {
@@ -594,24 +654,41 @@ export class WorldRenderer {
       }
     }
 
+    // Hero Abilities & Age-Up VFX: expanding ground shockwave + subtle vertical golden light pillar!
     const activeFx = new Set<string>();
     for (const fx of this.engine.effects) {
       activeFx.add(fx.id);
-      let m = this.effectMeshes.get(fx.id);
-      if (!m) {
-        m = new THREE.Mesh(
+      let grp = this.effectMeshes.get(fx.id);
+      if (!grp) {
+        grp = new THREE.Group();
+        const ring = new THREE.Mesh(
           new THREE.RingGeometry(0.5, 1.0, 36),
-          new THREE.MeshBasicMaterial({ color: fx.color, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+          new THREE.MeshBasicMaterial({ color: fx.color, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
         );
-        m.rotation.x = -Math.PI / 2;
-        this.effectMeshes.set(fx.id, m);
-        this.scene.add(m);
+        ring.name = 'ring';
+        ring.rotation.x = -Math.PI / 2;
+        grp.add(ring);
+
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.35, 1.1, 14, 14, 1, true),
+          new THREE.MeshBasicMaterial({ color: fx.color, side: THREE.DoubleSide, transparent: true, opacity: 0.35, depthWrite: false })
+        );
+        beam.name = 'beam';
+        beam.position.y = 7;
+        grp.add(beam);
+
+        this.effectMeshes.set(fx.id, grp);
+        this.scene.add(grp);
       }
       const prog = fx.age / fx.maxAge;
       const r = 1 + fx.radius * prog;
-      m.scale.set(r, r, 1);
-      m.position.set(fx.x, this.engine.getElevationAt(fx.x, fx.z) + 0.25, fx.z);
-      (m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.8 * (1 - prog));
+      const ring = grp.getObjectByName('ring') as THREE.Mesh;
+      const beam = grp.getObjectByName('beam') as THREE.Mesh;
+      ring.scale.set(r, r, 1);
+      beam.scale.set(1 + prog * 1.4, 1, 1 + prog * 1.4);
+      grp.position.set(fx.x, this.engine.getElevationAt(fx.x, fx.z) + 0.22, fx.z);
+      (ring.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - prog));
+      (beam.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.38 * (1 - prog));
     }
     for (const [id, m] of this.effectMeshes) {
       if (!activeFx.has(id)) {

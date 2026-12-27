@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-export type ModelKey = 'palm_tree' | 'market' | 'caravan';
+export type ModelKey = 'palm_tree' | 'market' | 'caravan' | 'boulder' | 'fern' | 'amphora' | 'barrel';
 
 const MODEL_FILES: Record<ModelKey, string> = {
   palm_tree: './models/palm_tree.glb',
   market: './models/market.glb',
   caravan: './models/caravan.glb',
+  boulder: './models/ph/boulder_01/boulder_01_1k.gltf',
+  fern: './models/ph/fern_02/fern_02_1k.gltf',
+  amphora: './models/ph/antique_ceramic_vase_01/antique_ceramic_vase_01_1k.gltf',
+  barrel: './models/ph/barrel_03/barrel_03_1k.gltf',
 };
 
 interface NormalizedAsset {
@@ -36,6 +40,10 @@ class ModelRegistry {
               const m = obj as THREE.Mesh;
               m.castShadow = true;
               m.receiveShadow = true;
+              const mat = m.material as THREE.MeshStandardMaterial;
+              if (mat && typeof mat.envMapIntensity === 'number') {
+                mat.envMapIntensity = 0.95;
+              }
             }
           });
 
@@ -69,7 +77,12 @@ class ModelRegistry {
   /**
    * Scales uniformly by max bounding dimension so no model can ever blow up in width/depth.
    */
-  public instantiate(key: ModelKey, targetMaxSize: number, tintHex?: number): THREE.Group | null {
+  public instantiate(
+    key: ModelKey,
+    targetMaxSize: number,
+    tintHex?: number,
+    metalnessBoost?: number
+  ): THREE.Group | null {
     const asset = this.cache.get(key);
     if (!asset) return null;
 
@@ -78,22 +91,23 @@ class ModelRegistry {
     const scale = targetMaxSize / maxDim;
     clone.scale.setScalar(scale);
 
-    if (tintHex !== undefined) {
-      const tint = new THREE.Color(tintHex);
+    if (tintHex !== undefined || metalnessBoost !== undefined) {
+      const tint = tintHex !== undefined ? new THREE.Color(tintHex) : null;
       clone.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
-          if (Array.isArray(m.material)) {
-            m.material = m.material.map((mt) => {
-              const c = mt.clone() as THREE.MeshStandardMaterial;
-              if (c.color) c.color.lerp(tint, 0.2);
-              return c;
-            });
-          } else if (m.material) {
-            const c = m.material.clone() as THREE.MeshStandardMaterial;
-            if (c.color) c.color.lerp(tint, 0.2);
-            m.material = c;
-          }
+          const applyMat = (mt: THREE.Material) => {
+            const c = mt.clone() as THREE.MeshStandardMaterial;
+            if (tint && c.color) c.color.lerp(tint, metalnessBoost ? 0.65 : 0.25);
+            if (metalnessBoost !== undefined) {
+              c.metalness = metalnessBoost;
+              c.roughness = 0.28;
+              c.envMapIntensity = 1.45;
+            }
+            return c;
+          };
+          if (Array.isArray(m.material)) m.material = m.material.map(applyMat);
+          else if (m.material) m.material = applyMat(m.material);
         }
       });
     }
