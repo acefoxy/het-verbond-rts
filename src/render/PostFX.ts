@@ -103,6 +103,23 @@ export class PostFXPipeline {
 
     this.gtaoPass = new GTAOPass(scene, camera, width, height);
     this.gtaoPass.output = GTAOPass.OUTPUT.Default;
+    // CRITICAL FIX: Three.js GTAOPass hides Points/Line but forgets Sprites & transparent FX meshes,
+    // causing volumetric smoke/fire sprites to render as solid black squares! Hide them during GBuffer AO pass.
+    this.gtaoPass.overrideVisibility = () => {
+      const cache = (this.gtaoPass as unknown as { _visibilityCache: Map<THREE.Object3D, boolean> })._visibilityCache;
+      this.scene.traverse((obj) => {
+        cache.set(obj, obj.visible);
+        const anyObj = obj as THREE.Object3D & { isPoints?: boolean; isLine?: boolean; isSprite?: boolean; isMesh?: boolean; material?: THREE.Material | THREE.Material[] };
+        if (anyObj.isPoints || anyObj.isLine || anyObj.isSprite) {
+          obj.visible = false;
+        } else if (anyObj.isMesh && anyObj.material) {
+          const mat = Array.isArray(anyObj.material) ? anyObj.material[0] : anyObj.material;
+          if (mat && mat.transparent && mat.depthWrite === false) {
+            obj.visible = false;
+          }
+        }
+      });
+    };
     this.gtaoPass.updateGtaoMaterial({
       radius: 0.72,
       distanceExponent: 1.75,

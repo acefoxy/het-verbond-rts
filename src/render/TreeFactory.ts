@@ -142,7 +142,7 @@ export function createAAAProceduralTree(isDesert: boolean, variantSeed = 0): THR
 
   const v = Math.abs(Math.floor(variantSeed * 17)) % 5;
 
-  if (isDesert && v !== 3) {
+  if (isDesert) {
     // Authentic Curved Biblical Date Palm (much more natural than cartoon palm_tree.glb!)
     const h = 4.6 + (v % 3) * 0.7;
     const leanX = ((v % 2 === 0 ? 1 : -1) * (0.45 + (v % 3) * 0.25));

@@ -71,13 +71,15 @@ function createCloudSpriteTexture(mode: 'flame' | 'smoke' | 'ember'): THREE.Canv
         d[idx + 2] = Math.min(255, Math.round(heat * heat * 165));
         d[idx + 3] = Math.min(255, Math.round(Math.pow(mask, 1.1) * 255));
       } else {
-        // Billowing puffy dark charcoal smoke cloud with subtle lit edges!
-        const mask = Math.max(0, 1 - r * (1.12 - n * 0.42));
-        const shade = Math.round(32 + n * 48 + Math.max(0, -ny) * 24);
-        d[idx] = shade + 10;
-        d[idx + 1] = shade + 6;
-        d[idx + 2] = shade + 3;
-        d[idx + 3] = Math.min(255, Math.round(Math.pow(mask, 1.3) * 235));
+        // Ultra-soft feathery radial smoke puff (strictly 0 alpha well before square edge!)
+        const edgeFade = Math.max(0, 1 - r * 1.05);
+        const softEdge = edgeFade * edgeFade;
+        const mask = Math.max(0, softEdge * (0.62 + n * 0.65));
+        const shade = Math.round(52 + n * 62 + Math.max(0, -ny) * 32);
+        d[idx] = shade + 14;
+        d[idx + 1] = shade + 10;
+        d[idx + 2] = shade + 6;
+        d[idx + 3] = Math.min(255, Math.round(Math.pow(mask, 1.35) * 215));
       }
     }
   }
@@ -172,28 +174,28 @@ export class FireSmokeFX {
     }
   }
 
-  /** Gentle volumetric hearth campfire / altar flame + soft chimney smoke */
+  /** Gentle volumetric hearth campfire / altar flame + soft wispy smoke */
   public emitHearth(x: number, y: number, z: number, withFlame: boolean): void {
-    if (withFlame && Math.random() < 0.48) {
-      this.spawnPuff('flame', x + (Math.random() - 0.5) * 0.25, y + 0.2, z + (Math.random() - 0.5) * 0.25, {
-        vx: 0.15 + (Math.random() - 0.5) * 0.25,
-        vy: 1.1 + Math.random() * 0.7,
-        vz: (Math.random() - 0.5) * 0.25,
-        maxAge: 0.42 + Math.random() * 0.25,
-        startScale: 0.55,
-        endScale: 0.95,
+    if (withFlame && Math.random() < 0.55) {
+      this.spawnPuff('flame', x + (Math.random() - 0.5) * 0.2, y + 0.16, z + (Math.random() - 0.5) * 0.2, {
+        vx: 0.12 + (Math.random() - 0.5) * 0.18,
+        vy: 0.95 + Math.random() * 0.55,
+        vz: (Math.random() - 0.5) * 0.18,
+        maxAge: 0.42 + Math.random() * 0.22,
+        startScale: 0.45,
+        endScale: 0.82,
         opacity: 0.88,
       });
     }
-    if (Math.random() < 0.22) {
-      this.spawnPuff('hearth', x, y + 0.5, z, {
-        vx: 0.55 + Math.random() * 0.35,
-        vy: 1.2 + Math.random() * 0.5,
-        vz: -0.25 + (Math.random() - 0.5) * 0.3,
-        maxAge: 1.8 + Math.random() * 0.9,
-        startScale: 0.55,
-        endScale: 2.2,
-        opacity: 0.30,
+    if (Math.random() < 0.24) {
+      this.spawnPuff('hearth', x + (Math.random() - 0.5) * 0.15, y + 0.45, z + (Math.random() - 0.5) * 0.15, {
+        vx: 0.48 + Math.random() * 0.28,
+        vy: 1.05 + Math.random() * 0.42,
+        vz: -0.22 + (Math.random() - 0.5) * 0.22,
+        maxAge: 1.65 + Math.random() * 0.75,
+        startScale: 0.38,
+        endScale: 1.45,
+        opacity: 0.28,
       });
     }
   }
