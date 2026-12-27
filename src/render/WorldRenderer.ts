@@ -452,6 +452,13 @@ export class WorldRenderer {
       const sel = cur.group.getObjectByName('selRing');
       if (sel) sel.visible = b.selected;
 
+      const buildRing = cur.group.getObjectByName('buildRing') as THREE.Mesh | undefined;
+      if (buildRing) {
+        const pulse = 1.0 + Math.sin(this.animTime * 4.5 + b.x) * 0.08;
+        buildRing.scale.set(pulse, pulse, 1);
+        (buildRing.material as THREE.MeshBasicMaterial).opacity = 0.52 + Math.sin(this.animTime * 4.5 + b.x) * 0.26;
+      }
+
       const flag = cur.group.getObjectByName('bannerFlag');
       if (flag) {
         flag.rotation.y = Math.sin(this.animTime * 4.2 + b.x * 0.5) * 0.24;

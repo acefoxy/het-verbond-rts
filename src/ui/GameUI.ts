@@ -472,6 +472,7 @@ export class GameUI {
       <div class="game-shell layout-${this.hudLayout}" id="gameShell">
         <div class="world-viewport" id="worldViewport"></div>
         <div class="marquee-box" id="marqueeBox"></div>
+        <div class="world-badges-layer" id="worldBadgesLayer"></div>
         <div class="floating-layer" id="floatingLayer"></div>
         <div id="hudDynamic"></div>
         <div id="modalRoot"></div>
@@ -749,8 +750,92 @@ export class GameUI {
     }
 
     this.drawMinimap(engine, fog);
-    if (projectFn) this.renderFloatingTexts(engine, projectFn);
+    if (projectFn) {
+      this.renderFloatingTexts(engine, projectFn);
+      this.renderBuildAndGoalBadges(engine, projectFn);
+    }
     this.renderModals(engine);
+  }
+
+  private renderBuildAndGoalBadges(
+    engine: GameEngine,
+    projectFn: (x: number, z: number) => { x: number; y: number }
+  ): void {
+    const layer = document.getElementById('worldBadgesLayer');
+    if (!layer) return;
+    const lang = getLang();
+    const viewEl = document.getElementById('worldViewport');
+    const maxY = viewEl ? viewEl.getBoundingClientRect().bottom - 24 : window.innerHeight - 170;
+
+    const activeIds = new Set<string>();
+
+    // 1. Clickable golden "🔨 Bouw hier · 30%" badges above EVERY unfinished player construction site!
+    for (const b of engine.buildings) {
+      if (b.owner !== 0 || b.completed || b.hp <= 0) continue;
+      const sc = projectFn(b.x, b.z);
+      const visible = sc.x > 16 && sc.x < window.innerWidth - 16 && sc.y > 58 && sc.y < maxY;
+      const bid = `bbadge_${b.id}`;
+      activeIds.add(bid);
+
+      let btn = document.getElementById(bid) as HTMLButtonElement | null;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = bid;
+        btn.className = 'build-site-badge';
+        const buildingId = b.id;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          engine.sendWorkersToBuild(0, buildingId);
+        });
+        layer.appendChild(btn);
+      }
+      if (!visible) {
+        btn.style.display = 'none';
+        continue;
+      }
+      btn.style.display = 'flex';
+      btn.style.left = `${sc.x.toFixed(0)}px`;
+      btn.style.top = `${(sc.y - 38).toFixed(0)}px`;
+
+      const workersBuilding = engine.units.filter((u) => u.owner === 0 && u.hp > 0 && u.state === 'build' && u.targetEntityId === b.id).length;
+      const pct = Math.round(b.progress);
+      const segPrefix = b.wallSegmentIndex ? `#${b.wallSegmentIndex} ` : '';
+      const label =
+        workersBuilding > 0
+          ? `${segPrefix}${BUILDINGS[b.kind].iconLabel} · ${pct}% (${workersBuilding}🔨)`
+          : lang === 'en'
+          ? `🔨 Build ${segPrefix}${BUILDINGS[b.kind].iconLabel} · ${pct}%`
+          : `🔨 Bouw ${segPrefix}${BUILDINGS[b.kind].iconLabel} · ${pct}%`;
+      if (btn.dataset.lbl !== label) {
+        btn.dataset.lbl = label;
+        btn.className = `build-site-badge ${workersBuilding > 0 ? 'working' : 'needs-workers'}`;
+        btn.innerHTML = `<span>${label}</span><span class="build-site-bar"><i style="width:${pct}%"></i></span>`;
+      }
+    }
+
+    // 2. Destination Goal Flag Badge for Escort Missions (e.g., Abraham -> Shechem!)
+    if (typeof engine.missionData.goalX === 'number' && typeof engine.missionData.goalZ === 'number') {
+      const sc = projectFn(engine.missionData.goalX, engine.missionData.goalZ);
+      const gid = 'goal_dest_badge';
+      activeIds.add(gid);
+      let el = document.getElementById(gid);
+      if (!el) {
+        el = document.createElement('div');
+        el.id = gid;
+        el.className = 'goal-dest-badge';
+        layer.appendChild(el);
+      }
+      const visible = sc.x > 20 && sc.x < window.innerWidth - 20 && sc.y > 58 && sc.y < maxY;
+      el.style.display = visible ? 'block' : 'none';
+      el.style.left = `${sc.x.toFixed(0)}px`;
+      el.style.top = `${(sc.y - 26).toFixed(0)}px`;
+      el.textContent = lang === 'en' ? '⚑ Destination' : '⚑ Doelgebied';
+    }
+
+    // Remove stale badges once completed or destroyed
+    Array.from(layer.children).forEach((child) => {
+      if (!activeIds.has(child.id)) child.remove();
+    });
   }
 
   private renderFloatingTexts(engine: GameEngine, projectFn: (x: number, z: number) => { x: number; y: number }): void {

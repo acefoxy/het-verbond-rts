@@ -830,11 +830,34 @@ function addSelectionAndScaffolding(g: THREE.Group, r: number, completed: boolea
   g.add(selRing);
 
   if (!completed) {
-    const scaf = new THREE.Mesh(
-      new THREE.BoxGeometry(r * 1.65, 2.2, r * 1.65),
-      new THREE.MeshBasicMaterial({ color: 0xa68149, wireframe: true })
+    // Unmistakable glowing golden construction ring + corner stakes + wooden scaffolding!
+    const buildRing = new THREE.Mesh(
+      new THREE.RingGeometry(r * 1.12, r * 1.48, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0xffcc33,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      })
     );
-    scaf.position.y = 1.1;
-    g.add(scaf);
+    buildRing.name = 'buildRing';
+    buildRing.rotation.x = -Math.PI / 2;
+    buildRing.position.y = 0.24;
+    g.add(buildRing);
+
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xc99648, roughness: 0.85 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+    const off = r * 0.92;
+    for (const sx of [-off, off]) {
+      for (const sz of [-off, off]) {
+        const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.2, 6), poleMat);
+        stake.position.set(sx, 1.6, sz);
+        g.add(stake);
+        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), glowMat);
+        cap.position.set(sx, 3.35, sz);
+        g.add(cap);
+      }
+    }
   }
 }

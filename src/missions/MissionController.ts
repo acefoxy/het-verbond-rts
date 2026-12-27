@@ -494,11 +494,11 @@ function setupNehemiaMission(engine: GameEngine, mission: MissionDefinition): vo
   };
 
   engine.objectives = [
-    { id: 'neh_wall', text: 'Herbouw alle 8 muur- en poortsegmenten binnen 52 dagen', completed: false, progressText: '0/8 (Dag 1/52)' },
+    { id: 'neh_wall', text: 'Herbouw alle 8 muur- en poortsegmenten binnen 52 dagen (klik op 🔨 Bouw hier of Auto-Work)', completed: false, progressText: '0/8 (Dag 1/52)' },
     { id: 'neh_trouw', text: 'Houd Nehemia in leven en Trouw ≥ 20 (weersta Ono en valse profeten)', completed: false, progressText: 'Trouw 25/20' },
   ];
 
-  engine.notify(`${mission.title} — ${mission.scripture}`, 'scripture');
+  engine.notify(`${mission.title} — Klik op de gouden 🔨 Bouw hier-badges op de 8 muurruïnes (of druk op Auto-Work)!`, 'scripture');
 
   engine.onDilemmaChoice = (dId, optId) => {
     if (dId === 'neh_ono' && optId === 'go_ono') {
@@ -583,9 +583,11 @@ function setupNehemiaMission(engine: GameEngine, mission: MissionDefinition): vo
       }
     }
 
-    // Check 8 segments completed
-    const segs = eng.buildings.filter((b) => md.segmentIds.includes(b.id));
-    const doneCount = segs.filter((b) => b.completed).length;
+    // Count ALL completed walls/gates built by player (both the 8 ruined segments AND any newly built walls/gates!)
+    const doneCount = Math.min(
+      8,
+      eng.buildings.filter((b) => b.owner === 0 && b.completed && b.hp > 0 && (b.kind === 'wall' || b.kind === 'gate')).length
+    );
     eng.objectives[0].progressText = `${doneCount}/8 segmenten · ${md.daysLeft} dagen over`;
     eng.objectives[1].progressText = `Trouw ${Math.round(p.trouw)}/20`;
     eng.objectives[1].completed = p.trouw >= 20;
@@ -1046,8 +1048,10 @@ function setupTemplateMission(engine: GameEngine, mission: MissionDefinition): v
       { id: 't_bld', text: `Voltooi het bouwproject (${mission.title}) terwijl vijanden aanvallen`, completed: false, progressText: '20%' },
     ];
   } else if (mission.template === 'escort') {
+    engine.missionData.goalX = 28;
+    engine.missionData.goalZ = -22;
     engine.objectives = [
-      { id: 't_esc', text: `Breng uw held veilig naar het doelgebied in het noordoosten (x > 20, z < -15)`, completed: false },
+      { id: 't_esc', text: `Breng uw held veilig naar het gouden ⚑ Doelgebied in het noordoosten`, completed: false },
     ];
   } else {
     engine.objectives = [

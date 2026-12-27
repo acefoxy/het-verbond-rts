@@ -1151,11 +1151,67 @@ export class GameEngine {
     return assigned > 0;
   }
 
+  public sendWorkersToBuild(owner: number, buildingId: string): number {
+    const b = this.buildings.find((k) => k.id === buildingId && k.owner === owner && k.hp > 0);
+    if (!b) return 0;
+
+    // Prefer selected workers; otherwise pull up to 3 nearest idle (or gathering) workers!
+    let workers = this.units.filter((u) => u.owner === owner && u.hp > 0 && uDefIsWorker(u) && !u.garrisonedInId && u.selected);
+    if (workers.length === 0) {
+      const idle = this.units
+        .filter((u) => u.owner === owner && u.hp > 0 && uDefIsWorker(u) && !u.garrisonedInId && u.state === 'idle')
+        .sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z));
+      workers = idle.slice(0, 3);
+    }
+    if (workers.length === 0) {
+      const anyW = this.units
+        .filter((u) => u.owner === owner && u.hp > 0 && uDefIsWorker(u) && !u.garrisonedInId && u.targetEntityId !== b.id)
+        .sort((a, c) => Math.hypot(a.x - b.x, a.z - b.z) - Math.hypot(c.x - b.x, c.z - b.z));
+      workers = anyW.slice(0, 2);
+    }
+
+    for (const w of workers) {
+      w.state = 'build';
+      w.targetEntityId = b.id;
+      w.targetNodeId = undefined;
+      w.targetX = b.x;
+      w.targetZ = b.z;
+    }
+    if (owner === 0 && workers.length > 0) {
+      this.addClickMarker(b.x, b.z, 0xffd24c);
+      this.notify(`${workers.length} bouwer(s) gestuurd naar ${BUILDINGS[b.kind].name}!`, 'good');
+    } else if (owner === 0) {
+      this.notify('Geen vrije bouwers beschikbaar — train extra dorpelingen!', 'warn');
+    }
+    return workers.length;
+  }
+
   public autoAssignIdleWorkers(owner: number): number {
     const idle = this.units.filter((u) => u.owner === owner && u.hp > 0 && uDefIsWorker(u) && u.state === 'idle');
     if (idle.length === 0) return 0;
+
+    // First prioritize unfinished construction sites (Nehemia walls, Siloam tunnel, wonders, etc.!)
+    const unfinished = this.buildings.filter((b) => b.owner === owner && !b.completed && b.hp > 0);
+    let builtCount = 0;
+    let gatherCount = 0;
+
+    if (unfinished.length > 0) {
+      idle.forEach((w, idx) => {
+        const target = unfinished[idx % unfinished.length];
+        w.state = 'build';
+        w.targetEntityId = target.id;
+        w.targetNodeId = undefined;
+        w.targetX = target.x;
+        w.targetZ = target.z;
+        builtCount++;
+      });
+      if (owner === 0 && builtCount > 0) {
+        this.notify(`${builtCount} bouwer(s) automatisch naar de onvoltooide bouwplaatsen gestuurd!`, 'good');
+      }
+      return builtCount;
+    }
+
     const types: ResourceType[] = ['food', 'wood', 'metal', 'gold'];
-    let count = 0;
     idle.forEach((w, idx) => {
       const pref = types[idx % types.length];
       const node =
@@ -1170,13 +1226,13 @@ export class GameEngine {
         w.targetNodeId = node.id;
         w.targetX = node.x;
         w.targetZ = node.z;
-        count++;
+        gatherCount++;
       }
     });
-    if (owner === 0 && count > 0) {
-      this.notify(`${count} vrije dorpeling(en) automatisch aan het werk gezet!`, 'good');
+    if (owner === 0 && gatherCount > 0) {
+      this.notify(`${gatherCount} vrije dorpeling(en) automatisch aan het werk gezet!`, 'good');
     }
-    return count;
+    return gatherCount;
   }
 
   public commandGather(unitIds: string[], nodeId: string): void {
