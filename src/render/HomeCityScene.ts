@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { AgeNumber, FactionId } from '../data/types';
 import { createDetailedBuilding } from './BuildingFactory';
 import { createDetailedTree } from './EnvironmentBuilder';
 import { modelRegistry } from './ModelRegistry';
+import { applyOutdoorHDRI } from './PostFX';
 import { getPBRMaterials } from './TextureAtlas';
 
 /**
@@ -44,10 +46,20 @@ export class HomeCityScene {
     const hemi = new THREE.HemisphereLight(0xffecc2, 0x453220, 0.9);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffe4a8, 1.85);
+    const sun = new THREE.DirectionalLight(0xffe6b0, 1.95);
     sun.position.set(16, 24, 12);
     sun.castShadow = true;
     this.scene.add(sun);
+
+    // Physical Sky + Real Poly Haven HDRI IBL in the Home City!
+    applyOutdoorHDRI(this.renderer, this.scene);
+    const sky = new Sky();
+    sky.scale.setScalar(220);
+    sky.material.uniforms['turbidity'].value = 5.5;
+    sky.material.uniforms['rayleigh'].value = 1.7;
+    const sv = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(68), THREE.MathUtils.degToRad(140));
+    sky.material.uniforms['sunPosition'].value.copy(sv);
+    this.scene.add(sky);
 
     this.scene.add(this.dioramaGroup);
     modelRegistry.preloadAll();
@@ -64,11 +76,16 @@ export class HomeCityScene {
     }
     const mats = getPBRMaterials();
 
-    // Textured courtyard pedestal
+    // Textured courtyard pedestal using real Poly Haven PBR maps
     const ground = new THREE.Mesh(
       new THREE.CylinderGeometry(13.5, 14.5, 1.4, 36),
       age === 1
-        ? new THREE.MeshStandardMaterial({ map: mats.terrainSandTex, roughness: 0.92 })
+        ? new THREE.MeshStandardMaterial({
+            map: mats.phSand.diff,
+            normalMap: mats.phSand.nor,
+            roughnessMap: mats.phSand.rough,
+            roughness: 0.92,
+          })
         : mats.courtyard
     );
     ground.position.y = -0.7;

@@ -20,6 +20,7 @@ import { loadCampaignProgress, loadGameSnapshot, SavedGameSnapshot, saveGameSnap
 import { getLang, setLang, t, tAgeName, tFactionName, tFlagship, tMapName, tMeterName, toggleLang, tWindowName } from '../i18n';
 import { FogOfWar } from '../render/FogOfWar';
 import { HomeCityScene } from '../render/HomeCityScene';
+import { GraphicsQuality } from '../render/PostFX';
 import { getPortraitSvg, RES_ICONS } from './icons';
 
 export interface UIAppCallbacks {
@@ -29,6 +30,7 @@ export interface UIAppCallbacks {
   onMinimapClick: (x: number, z: number) => void;
   onSelectBuildKind: (kind: BuildingKind | null) => void;
   onToggleMute: () => boolean;
+  onCycleGraphics: () => GraphicsQuality;
 }
 
 export class GameUI {
@@ -53,6 +55,7 @@ export class GameUI {
 
   // In-game HUD state
   public hudLayout: HudLayoutMode = 'default';
+  public gfxQuality: GraphicsQuality = 'high';
   public placingKind: BuildingKind | null = null;
   private showIdolatryModal = false;
   private showAgeUpModal = false;
@@ -589,7 +592,7 @@ export class GameUI {
       primaryUnit?.id, Math.round(primaryUnit?.hp || 0), Math.ceil(primaryUnit?.smallCooldown || 0), Math.ceil(primaryUnit?.largeCooldown || 0),
       selBldg?.id, Math.round(selBldg?.progress || 0), selBldg?.trainQueue.length, idleWorkerCount, selectedWorkerIds.length,
       this.placingKind, engine.notifications[0]?.id, engine.objectives.map((o) => (o.progressText || '') + o.completed).join('|'),
-      engine.paused, engine.isNight, getLang(),
+      engine.paused, engine.isNight, getLang(), this.gfxQuality,
     ].join(';');
 
     if (snapKey !== this.lastHudHtml) {
@@ -622,6 +625,7 @@ export class GameUI {
             <button id="btnCamClassic">Classic</button>
             <button id="btnCamPano">Panoramic</button>
             <button id="btnCycleForm">${t('formation')}: ${engine.activeFormation}</button>
+            <button id="btnCycleGfx">GFX: ${this.gfxQuality.toUpperCase()}</button>
             <button id="btnCycleLayout">HUD: ${this.hudLayout}</button>
             <button id="btnQuickSave">${t('save')}</button>
             <button id="btnPause">${engine.paused ? t('resume') : t('pause')}</button>
@@ -732,6 +736,11 @@ export class GameUI {
     document.getElementById('btnQuickSave')?.addEventListener('click', () => {
       if (saveGameSnapshot(engine)) engine.notify('Spel opgeslagen!', 'good');
       else engine.notify('Opslaan mislukt.', 'warn');
+    });
+    document.getElementById('btnCycleGfx')?.addEventListener('click', () => {
+      this.gfxQuality = this.cb.onCycleGraphics();
+      engine.notify(`Graphics: ${this.gfxQuality.toUpperCase()}`, 'info');
+      this.lastHudHtml = '';
     });
     document.getElementById('btnCycleLayout')?.addEventListener('click', () => {
       const order: HudLayoutMode[] = ['default', 'classic', 'compact'];

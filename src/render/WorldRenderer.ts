@@ -3,9 +3,10 @@ import { MAP_TYPES } from '../data/ages';
 import { BuildingKind, CameraPreset, ResourceNode, WaterPoint } from '../data/types';
 import { GameEngine } from '../engine/GameEngine';
 import { createDetailedBuilding } from './BuildingFactory';
-import { buildRichEnvironment, createDetailedTree, createWaterShaderMaterial, EnvironmentHandles } from './EnvironmentBuilder';
+import { buildRichEnvironment, createDetailedTree, createReflectiveWaterDisc, EnvironmentHandles } from './EnvironmentBuilder';
 import { FogOfWar } from './FogOfWar';
 import { modelRegistry } from './ModelRegistry';
+import { applyOutdoorHDRI, GraphicsQuality, PostFXPipeline } from './PostFX';
 import { getPBRMaterials } from './TextureAtlas';
 import { createDetailedUnit } from './UnitFactory';
 
@@ -20,11 +21,13 @@ export class WorldRenderer {
   public cameraYaw = Math.PI * 0.25;
   public cameraZoom = 1.0;
   public fogOfWar!: FogOfWar;
+  public graphicsQuality: GraphicsQuality = 'high';
 
   private engine: GameEngine;
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private env!: EnvironmentHandles;
+  private postFX!: PostFXPipeline;
   private animTime = 0;
   private weatherPoints: THREE.Points | null = null;
   private clickMarkerMeshes = new Map<string, THREE.Mesh>();
@@ -72,8 +75,17 @@ export class WorldRenderer {
     container.appendChild(this.renderer.domElement);
 
     this.setupLights();
+    applyOutdoorHDRI(this.renderer, this.scene);
     this.env = buildRichEnvironment(this.scene, this.engine);
     this.fogOfWar = new FogOfWar(this.engine.mapSize, this.scene);
+    this.postFX = new PostFXPipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      container.clientWidth,
+      Math.max(1, container.clientHeight)
+    );
+    this.setGraphicsQuality('high');
     this.initWeatherParticles();
     this.focusOnPlayerBase();
 
@@ -109,6 +121,12 @@ export class WorldRenderer {
     const b = this.engine.buildings.find((x) => x.owner === 0) || this.engine.units.find((x) => x.owner === 0);
     if (b) this.cameraTarget.set(b.x, 0, b.z);
     else this.cameraTarget.set(0, 0, 0);
+  }
+
+  public setGraphicsQuality(q: GraphicsQuality): void {
+    this.graphicsQuality = q;
+    this.postFX.setQuality(q);
+    this.env.grass.setVisibleFraction(q === 'ultra' ? 1.0 : q === 'high' ? 0.55 : 0.15);
   }
 
   public setCameraPreset(preset: CameraPreset): void {
@@ -184,7 +202,10 @@ export class WorldRenderer {
 
   public render(dt: number): void {
     this.animTime += dt;
-    this.env.waterUniforms.uTime.value = this.animTime;
+    for (const w of this.env.waters) {
+      w.material.uniforms['time'].value += dt * 0.65;
+    }
+    this.env.grass.update(this.animTime, this.engine.isNight);
     this.updateCamera(dt);
     this.updateLighting();
     this.fogOfWar.update(this.engine, dt);
@@ -195,7 +216,7 @@ export class WorldRenderer {
     this.syncProjectilesAndEffects();
     this.updateWorkParticles(dt);
     this.updateWeather(dt);
-    this.renderer.render(this.scene, this.camera);
+    this.postFX.render();
   }
 
   private updateCamera(dt: number): void {
@@ -228,20 +249,23 @@ export class WorldRenderer {
 
   private updateLighting(): void {
     const mapInfo = MAP_TYPES[this.engine.config.mapType];
+    const skyU = this.env.sky.material.uniforms;
     if (this.engine.isNight) {
-      this.env.skyMat.uniforms.uNight.value = 1.0;
-      this.env.waterUniforms.uNight.value = 1.0;
+      skyU['turbidity'].value = 10.0;
+      skyU['rayleigh'].value = 0.15;
       (this.scene.fog as THREE.FogExp2).color.setHex(0x162036);
       this.sunLight.color.setHex(0x88b0e0);
       this.sunLight.intensity = 0.72;
-      this.hemiLight.intensity = 0.38;
+      this.hemiLight.intensity = 0.35;
+      this.renderer.toneMappingExposure = 0.72;
     } else {
-      this.env.skyMat.uniforms.uNight.value = 0.0;
-      this.env.waterUniforms.uNight.value = 0.0;
+      skyU['turbidity'].value = mapInfo.isDesert ? 6.5 : 4.2;
+      skyU['rayleigh'].value = 1.85;
       (this.scene.fog as THREE.FogExp2).color.setHex(mapInfo.ambientHex);
-      this.sunLight.color.setHex(0xffefc2);
-      this.sunLight.intensity = 1.85;
-      this.hemiLight.intensity = 0.78;
+      this.sunLight.color.setHex(0xfff1cc);
+      this.sunLight.intensity = 1.9;
+      this.hemiLight.intensity = 0.75;
+      this.renderer.toneMappingExposure = 1.08;
     }
   }
 
@@ -274,15 +298,10 @@ export class WorldRenderer {
   private createWaterPointMesh(wp: WaterPoint): THREE.Group {
     const mats = getPBRMaterials();
     const g = new THREE.Group();
-    const waterMat = createWaterShaderMaterial(this.env.waterUniforms);
-
-    const waterDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(wp.kind === 'oasis' ? 3.8 : 1.85, 28),
-      waterMat
-    );
-    waterDisc.rotation.x = -Math.PI / 2;
-    waterDisc.position.y = 0.2;
+    const waterDisc = createReflectiveWaterDisc(wp.kind === 'oasis' ? 4.0 : 1.9, this.env.sunVec);
+    waterDisc.position.y = 0.22;
     g.add(waterDisc);
+    this.env.waters.push(waterDisc);
 
     if (wp.kind === 'well' || wp.kind === 'spring' || wp.kind === 'cistern') {
       const rim = new THREE.Mesh(new THREE.TorusGeometry(1.88, 0.34, 10, 24), mats.limestone);
@@ -673,6 +692,7 @@ export class WorldRenderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.postFX?.resize(w, h);
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -737,6 +757,7 @@ export class WorldRenderer {
 
   public dispose(): void {
     this.unsubModels?.();
+    this.postFX?.dispose();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);

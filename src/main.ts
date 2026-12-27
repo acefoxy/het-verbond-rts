@@ -5,6 +5,7 @@ import { GameEngine } from './engine/GameEngine';
 import { restoreEngineFromSnapshot, SavedGameSnapshot } from './engine/SaveManager';
 import { SkirmishAI } from './engine/SkirmishAI';
 import { setupCampaignMission } from './missions/MissionController';
+import { GraphicsQuality } from './render/PostFX';
 import { WorldRenderer } from './render/WorldRenderer';
 import { GameUI } from './ui/GameUI';
 
@@ -41,6 +42,13 @@ class HetVerbondApp {
       onToggleMute: () => {
         this.sound.muted = !this.sound.muted;
         return this.sound.muted;
+      },
+      onCycleGraphics: () => {
+        const order: GraphicsQuality[] = ['high', 'ultra', 'low'];
+        const cur = this.renderer?.graphicsQuality || 'high';
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        this.renderer?.setGraphicsQuality(next);
+        return next;
       },
     });
     this.bindGlobalHotkeys();
