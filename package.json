@@ -8,7 +8,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "npm run test:campaigns",
+    "test:campaigns": "./node_modules/.bin/esbuild tests/gametestkit.ts --bundle --platform=node --format=esm --outfile=/tmp/het_verbond_testkit.mjs && node /tmp/het_verbond_testkit.mjs",
+    "test:e2e": "python3 tests/e2e_campaigns.py"
   },
   "dependencies": {
     "three": "^0.172.0"

@@ -191,6 +191,9 @@ export function trySetupBiblicalScenario(engine: GameEngine, mission: MissionDef
       const fUniq = FACTIONS[mission.faction].uniqueUnitId;
       for (let i = 0; i < 5; i++) engine.spawnUnit(i < 2 ? fUniq : 'spearman', 0, -22 + i * 2.1, 14);
       for (let i = 0; i < 3; i++) engine.spawnUnit('archer', 0, -20 + i * 2.4, 11);
+      if (spec.targetBuilding && (spec.targetBuilding.kind === 'fort' || spec.targetBuilding.kind === 'wonder') && mission.age >= 2) {
+        engine.spawnUnit('ram', 0, -24, 12);
+      }
     }
   }
 
@@ -259,22 +262,29 @@ export function trySetupBiblicalScenario(engine: GameEngine, mission: MissionDef
     engine.spawnBuilding('tower', 1, tb.x - 6, tb.z + 5, true);
     engine.spawnBuilding('barracks', 1, tb.x + 6, tb.z - 4, true);
   } else if (!spec.peaceful) {
-    const etc = engine.spawnBuilding(mission.age >= 2 ? 'town_center' : 'tent_camp', 1, 34, -24, true);
+    // Never spawn an enemy town directly on top of a friendly escort destination!
+    const goalBlocksNE = spec.goal && Math.hypot(spec.goal.x - 34, spec.goal.z - -24) < 22;
+    const ecx = goalBlocksNE ? 14 : 34;
+    const ecz = goalBlocksNE ? 18 : -24;
+    const etc = engine.spawnBuilding(mission.age >= 2 ? 'town_center' : 'tent_camp', 1, ecx, ecz, true);
     targetBldgId = etc.id;
-    engine.spawnBuilding('barracks', 1, 26, -18, true);
+    engine.spawnBuilding('barracks', 1, ecx - 6, ecz + (goalBlocksNE ? -4 : 6), true);
     if (mission.template === 'siege_attack') {
-      engine.spawnBuilding('wall', 1, 22, -14, true);
-      engine.spawnBuilding('wall', 1, 26, -10, true);
-      engine.spawnBuilding('tower', 1, 24, -12, true);
+      engine.spawnBuilding('wall', 1, ecx - 12, ecz + 10, true);
+      engine.spawnBuilding('wall', 1, ecx - 8, ecz + 14, true);
+      engine.spawnBuilding('tower', 1, ecx - 10, ecz + 12, true);
     }
   }
 
   if (spec.enemies && spec.enemies.length > 0) {
     for (const e of spec.enemies) spawnSpecUnit(engine, e, 1);
   } else if (!spec.peaceful) {
+    const goalBlocksNE = spec.goal && Math.hypot(spec.goal.x - 34, spec.goal.z - -24) < 22;
+    const ex0 = goalBlocksNE ? 8 : 24;
+    const ez0 = goalBlocksNE ? 8 : -16;
     const baseE = Math.max(3, Math.round(6 * df.countMult));
     for (let i = 0; i < baseE; i++) {
-      engine.spawnUnit(i % 2 === 0 ? eUnique : 'spearman', 1, 24 + (i % 3) * 3, -16 - Math.floor(i / 3) * 3);
+      engine.spawnUnit(i % 2 === 0 ? eUnique : 'spearman', 1, ex0 + (i % 3) * 3, ez0 - Math.floor(i / 3) * 3);
     }
   }
 
@@ -468,6 +478,12 @@ export function trySetupBiblicalScenario(engine: GameEngine, mission: MissionDef
     if (md.arkId && spec.goal?.requireArk) {
       if (!eng.units.some((u) => u.id === md.arkId && u.hp > 0)) {
         eng.endGame(1, 'De Ark van het Verbond is verloren gegaan!');
+        return;
+      }
+    }
+    if (spec.goal?.requireCaravan && md.escortCaravanIds.length > 0) {
+      if (!eng.units.some((u) => md.escortCaravanIds.includes(u.id) && u.hp > 0)) {
+        eng.endGame(1, 'De kostbare handelskaravaan is vernietigd voordat de bestemming werd bereikt!');
         return;
       }
     }

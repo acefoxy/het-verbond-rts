@@ -1,6 +1,7 @@
 import { FACTIONS } from '../data/factions';
 import { MissionDefinition } from '../data/types';
 import { GameEngine, genId } from '../engine/GameEngine';
+import { trySetupAnnoOrTotalWarMission } from './AnnoAndTotalWarMissions';
 import { trySetupBiblicalScenario } from './BiblicalScenarios';
 import { trySetupPatriarchMission } from './PatriarchMissions';
 
@@ -33,6 +34,8 @@ export function setupCampaignMission(engine: GameEngine, mission: MissionDefinit
     setupSchelfzeeMission(engine, mission);
   } else if (mission.flagshipKey === 'babel_val') {
     setupBabelValMission(engine, mission);
+  } else if (trySetupAnnoOrTotalWarMission(engine, mission)) {
+    // Handled by Campaign 13 (Anno Trade) & Campaign 14 (Total War Battles)!
   } else if (trySetupPatriarchMission(engine, mission)) {
     // Handled by authentic Campaign 1 Patriarch mission setpieces!
   } else if (trySetupBiblicalScenario(engine, mission)) {
@@ -657,7 +660,11 @@ function setupJerichoMission(engine: GameEngine, mission: MissionDefinition): vo
     const md = eng.missionData;
     const p = eng.players[0];
     const arkU = eng.units.find((u) => u.id === md.arkId && u.hp > 0);
-    const arkNear = arkU && Math.hypot(arkU.x - 22, arkU.z + 12) < 30;
+    if (!md.wallsFallen && !arkU) {
+      eng.endGame(1, 'De Ark van het Verbond is verloren gegaan bij de muren van Jericho!');
+      return;
+    }
+    const arkNear = arkU && Math.hypot(arkU.x - 22, arkU.z + 12) < 34;
     eng.objectives[0].progressText = `Trouw ${Math.round(p.trouw)}/55 ${arkNear ? '· Ark bij muur!' : '· Breng Ark dichterbij'}`;
 
     if (!md.wallsFallen && p.trouw >= 55 && arkNear) {
@@ -695,10 +702,10 @@ function setupGideonMission(engine: GameEngine, mission: MissionDefinition): voi
     { id: genId('wp'), name: 'Bron Harod', kind: 'spring', x: -30, z: 22, radius: 18, owner: 0, capacity: 100, active: true, droughtTimer: 0 },
   ];
 
-  // Gideon + his elite 300 force (represented as 12 elite warriors)
+  // Gideon + his elite 300 force (represented as 15 elite warriors)
   engine.spawnHero('gideon', 0, -28, 20);
-  for (let i = 0; i < 8; i++) engine.spawnUnit('trained_servant', 0, -26 + (i % 4) * 2, 16 + Math.floor(i / 4) * 2.2);
-  for (let i = 0; i < 4; i++) engine.spawnUnit('slinger', 0, -32 + i * 2, 22);
+  for (let i = 0; i < 10; i++) engine.spawnUnit('trained_servant', 0, -26 + (i % 5) * 2, 16 + Math.floor(i / 5) * 2.2);
+  for (let i = 0; i < 5; i++) engine.spawnUnit('slinger', 0, -32 + i * 2, 22);
 
   // Massive Midianite camel camp in the dark valley
   const camp1 = engine.spawnBuilding('tent_camp', 1, 18, -14, true);
@@ -829,10 +836,16 @@ function setupKarmelMission(engine: GameEngine, mission: MissionDefinition): voi
     const eliaAlive = eng.units.some((u) => u.heroId === 'elia' && u.hp > 0);
     if (!eliaAlive) { eng.endGame(1, 'Elia is omgekomen op de Karmel.'); return; }
 
-    const alt = eng.buildings.find((b) => b.id === md.altarId);
+    const alt =
+      eng.buildings.find((b) => b.id === md.altarId && b.hp > 0) ||
+      eng.buildings.find((b) => b.owner === 0 && b.kind === 'altar' && b.hp > 0);
     if (alt) {
+      md.altarId = alt.id;
       eng.objectives[0].progressText = `${Math.round(alt.progress)}%`;
-      if (alt.completed) eng.objectives[0].completed = true;
+      eng.objectives[0].completed = alt.completed;
+    } else {
+      eng.objectives[0].completed = false;
+      eng.objectives[0].progressText = 'Altaar verwoest — bouw een nieuw Altaar!';
     }
     eng.objectives[1].progressText = `Trouw ${Math.round(p.trouw)}/55`;
 
@@ -845,7 +858,8 @@ function setupKarmelMission(engine: GameEngine, mission: MissionDefinition): voi
       }
     }
 
-    if (alt?.completed && p.trouw >= 55) {
+    const shrinesLeft = eng.buildings.filter((b) => md.shrines.includes(b.id) && b.hp > 0).length;
+    if (alt?.completed && (p.trouw >= 55 || shrinesLeft === 0)) {
       eng.objectives[1].completed = true;
       for (const b of eng.buildings) if (md.shrines.includes(b.id)) b.hp = 0;
       eng.effects.push({ id: genId('fx'), x: alt.x, z: alt.z, color: 0xff8c2b, radius: 18, age: 0, maxAge: 2.0 });

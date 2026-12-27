@@ -908,9 +908,13 @@ function setupJosephSoldMission(engine: GameEngine, mission: MissionDefinition):
   jozef.selected = true;
   jozef.customLabel = '👑 Jozef';
   const car1 = engine.spawnUnit('caravan', 0, -39, 26);
+  car1.maxHp = 420;
+  car1.hp = 420;
   car1.selected = true;
   car1.customLabel = '🐫 Handelskaravaan I';
   const car2 = engine.spawnUnit('caravan', 0, -34, 27);
+  car2.maxHp = 420;
+  car2.hp = 420;
   car2.selected = true;
   car2.customLabel = '🐫 Handelskaravaan II';
   engine.spawnUnit('worker', 0, -37, 21);
@@ -923,10 +927,10 @@ function setupJosephSoldMission(engine: GameEngine, mission: MissionDefinition):
   engine.spawnBuilding('tower', 2, 38, -23, true);
   engine.spawnBuilding('granary', 2, 38, -30, true);
 
-  // Small desert bandit ambushes along the route
-  const banditCnt = Math.max(1, Math.round(3 * df.countMult));
+  // Small desert bandit patrol off to the south of the oasis road (avoidable via Sinai Oasis!)
+  const banditCnt = Math.max(1, Math.round(2 * df.countMult));
   for (let i = 0; i < banditCnt; i++) {
-    engine.spawnUnit('camel_raider', 1, 12 + i * 4, -10 + (i % 2) * 5);
+    engine.spawnUnit('camel_raider', 1, 16 + i * 4, 12 + (i % 2) * 4);
   }
 
   engine.missionData = {

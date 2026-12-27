@@ -41,9 +41,9 @@ export function toggleLang(): Lang {
 const STRINGS: Record<string, { en: string; nl: string }> = {
   gameTitle: { en: 'THE COVENANT', nl: 'HET VERBOND' },
   gameSubtitle: { en: '3D RTS from Abraham to Nehemiah · AoE III/IV Style', nl: '3D RTS van Abraham tot Nehemia · AoE III/IV Stijl' },
-  tabWorldMap: { en: '🗺 Campaign World Map (12)', nl: '🗺 Campagne Wereldkaart (12)' },
+  tabWorldMap: { en: '🗺 Campaign World Map (14)', nl: '🗺 Campagne Wereldkaart (14)' },
   tabFlagship: { en: '★ 9 Setpieces (Map)', nl: '★ 9 Setpieces (Kaart)' },
-  tabCampaigns: { en: '12 Campaigns (List)', nl: '12 Campagnes (Lijst)' },
+  tabCampaigns: { en: '14 Campaigns (List)', nl: '14 Campagnes (Lijst)' },
   tabSkirmish: { en: 'Skirmish Lobby', nl: 'Skirmish Lobby' },
   tabCodex: { en: 'Factions & Codex', nl: 'Facties & Codex' },
   openMapView: { en: '🗺 Open on World Map', nl: '🗺 Bekijk op Wereldkaart' },

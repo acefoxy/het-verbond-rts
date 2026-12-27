@@ -658,4 +658,43 @@ export const CAMPAIGN_ROUTES: Record<number, CampaignRoute> = {
       { x: 604, y: 156, missionId: 'c12_m8', labelEn: 'Tent to Temple Marathon (Fertile Crescent)', labelNl: 'Van Tent tot Tempel (Marathon)', noteEn: 'Rise from Age I Nomad to Age V Kingdom across the Near East!', noteNl: 'Groei van Tijdperk I nomade naar Tijdperk V!' },
     ],
   },
+
+  13: {
+    campaignId: 13,
+    color: '#ffcf48',
+    accentColor: '#fff6d1',
+    tokenEmoji: 'crown',
+    eraKey: 'united',
+    focusViewBox: [220, 230, 560, 410],
+    journeyEn: 'Anno Sea Trade: Tyre (Cedar) → Joppa → Jerusalem → Ezion-Geber (Red Sea) → Fleet to Ophir & Sheba!',
+    journeyNl: 'Anno Zeehandel: Tyrus (Cederhout) → Joppe → Jeruzalem → Ezjon-Geber (Rode Zee) → Vloot naar Ofir & Saba!',
+    stops: [
+      { x: 424, y: 318, isOrigin: true, labelEn: 'Tyre (King Hiram’s Shipwrights)', labelNl: 'Tyrus (Scheepsbouwers van Hiram)', noteEn: 'King Hiram sends cedar timber and Phoenician navigators to Solomon.', noteNl: 'Koning Hiram zendt cederhout en Fenicische stuurlieden naar Salomo.' },
+      { x: 406, y: 542, missionId: 'c13_m1', labelEn: 'Port of Ezion-Geber (Red Sea)', labelNl: 'Haven van Ezjon-Geber (Rode Zee)', noteEn: 'Build Solomon’s Red Sea harbor and launch the first Tarshish merchantman!', noteNl: 'Bouw Salomo’s Rode-Zee-haven en laat het eerste Tarsis-schip te water!' },
+      { x: 468, y: 632, missionId: 'c13_m2', labelEn: 'Sea Route to Ophir (420 Talents Gold)', labelNl: 'Vloot naar Ofir (420 Talenten Goud)', noteEn: 'Overseas Anno expeditions return with pure Ophir gold, almug wood & gems!', noteNl: 'Overzeese Anno-expedities keren terug met 420 talenten goud uit Ofir!' },
+      { x: 404, y: 392, missionId: 'c13_m3', labelEn: 'Port of Joppa (Lebanon Cedar Rafts)', labelNl: 'Haven van Joppe (Cederhout uit Tyrus)', noteEn: 'Float cedar rafts down from Tyre and refine them in workshops!', noteNl: 'Verwerk cedervlotten uit Tyrus in gildes en pakhuizen!' },
+      { x: 426, y: 362, missionId: 'c13_m4', labelEn: 'Chariot Cities (Megiddo & Hazor)', labelNl: 'Wagensteden van Salomo (Megiddo)', noteEn: 'Import royal chariot horses from Egypt and fortify the trade crossroads.', noteNl: 'Importeer strijdwagens uit Egypte en bouw de koninklijke voorraadsteden.' },
+      { x: 426, y: 405, missionId: 'c13_m5', labelEn: 'Queen of Sheba Visits Jerusalem', labelNl: 'Staatsbezoek Koningin van Saba', noteEn: 'Elevate Jerusalem to Golden Capital (Tier III) for the Queen of Sheba!', noteNl: 'Verhef Jeruzalem tot Gouden Hoofdstad (Niveau III) voor de Koningin van Saba!' },
+      { x: 429, y: 408, missionId: 'c13_m6', labelEn: 'Great Temple & Golden Shields', labelNl: 'Grote Tempel & Gouden Schilden', noteEn: 'Complete Solomon’s crowning monument with Ophir gold and Lebanon cedar!', noteNl: 'Voltooi Salomo’s monument met Ofir-goud en Libanon-ceder!' },
+    ],
+  },
+
+  14: {
+    campaignId: 14,
+    color: '#ff5c4d',
+    accentColor: '#ffd9d4',
+    tokenEmoji: 'banner',
+    eraKey: 'empires',
+    focusViewBox: [320, 120, 520, 380],
+    journeyEn: 'Total War Great Battles: Jezreel (Sisera) → Rephaim (David) → Mareshah (Asa) → Ramoth-Gilead → Megiddo → Carchemish!',
+    journeyNl: 'Total War Grote Veldslagen: Jizreël (Sisera) → Refaïm (David) → Maresa (Asa) → Ramoth-Gilead → Megiddo → Karkemis!',
+    stops: [
+      { x: 432, y: 356, missionId: 'c14_m1', labelEn: 'Jezreel: Sisera’s 900 Chariots', labelNl: 'Jizreël: Sisera’s 900 Wagens', noteEn: 'Brace Shield Wall on Mount Tabor to smash Sisera’s chariot charge!', noteNl: 'Blokkeer Sisera’s wagen-charge met Schildmuur vanaf de berg Tabor!' },
+      { x: 418, y: 410, missionId: 'c14_m2', labelEn: 'Valley of Rephaim (David’s Flank)', labelNl: 'Dal van Refaïm (Davids Rug-aanval)', noteEn: 'Strike the Philistine rear from the balsam trees for +65% flank damage!', noteNl: 'Val Filistea in de rug aan vanuit de balsembomen (+65% schade)!' },
+      { x: 408, y: 426, missionId: 'c14_m3', labelEn: 'King Asa at Mareshah', labelNl: 'Koning Asa bij Maresa', noteEn: 'Hold a disciplined shield line against overwhelming Kushite chariots!', noteNl: 'Breek de Kusjitische overmacht op de pas van Maresa!' },
+      { x: 468, y: 352, missionId: 'c14_m4', labelEn: 'Battle of Ramoth-Gilead', labelNl: 'Slag bij Ramoth-Gilead', noteEn: 'Massed chariot clash between Israel and Aram-Damascus!', noteNl: 'Massale strijdwagenslag tussen Israël en Aram!' },
+      { x: 426, y: 362, missionId: 'c14_m5', labelEn: 'Battle of Megiddo (609 BC)', labelNl: 'Slag bij Megiddo (609 v.Chr.)', noteEn: 'King Josiah confronts Pharaoh Necho II at the Megiddo pass.', noteNl: 'Koning Josia blokkeert Farao Necho II bij de pas van Megiddo.' },
+      { x: 550, y: 152, missionId: 'c14_m6', labelEn: 'Carchemish 605 BC: Empires Collide', labelNl: 'Karkemis (605): Wereldrijken Botsen', noteEn: 'Babylonian lancers shatter Egypt’s coalition on the Euphrates!', noteNl: 'Nebukadnezars lansruiters botsen met Egypte aan de Eufraat!' },
+    ],
+  },
 };

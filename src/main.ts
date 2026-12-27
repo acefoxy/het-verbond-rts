@@ -62,6 +62,33 @@ class HetVerbondApp {
     window.addEventListener('keydown', (e) => {
       if (!this.engine || !this.renderer) return;
 
+      // Total War Tactical Pause (Space) & Speed Controls ([ / ])
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.engine.paused = !this.engine.paused;
+        this.engine.notify(
+          this.engine.paused ? '⏸ Tactische Pauze — geef gerust bevelen & formaties!' : '▶ Strijd hervat!',
+          'info'
+        );
+        return;
+      }
+      if (e.code === 'BracketLeft') {
+        this.engine.speedMultiplier = this.engine.speedMultiplier <= 0.6 ? 0.5 : this.engine.speedMultiplier <= 1.1 ? 0.5 : 1;
+        this.engine.notify(`Snelheid: ${this.engine.speedMultiplier}×`, 'info');
+        return;
+      }
+      if (e.code === 'BracketRight') {
+        this.engine.speedMultiplier = this.engine.speedMultiplier < 1 ? 1 : 2;
+        this.engine.notify(`Snelheid: ${this.engine.speedMultiplier}×`, 'info');
+        return;
+      }
+      // Total War Stances (Z/X/C/V) & Rally Horn (R)
+      if (e.code === 'KeyZ') { this.engine.setFormationForSelected('line'); return; }
+      if (e.code === 'KeyX') { this.engine.setFormationForSelected('shield_wall'); return; }
+      if (e.code === 'KeyC') { this.engine.setFormationForSelected('wedge'); return; }
+      if (e.code === 'KeyV') { this.engine.setFormationForSelected('skirmish'); return; }
+      if (e.code === 'KeyR') { this.engine.rallyTroops(0); return; }
+
       // Attack-Move hotkey ('A')
       if (e.code === 'KeyA' && !e.ctrlKey && !e.metaKey) {
         const hasSel = this.engine.units.some((u) => u.selected && u.owner === 0);

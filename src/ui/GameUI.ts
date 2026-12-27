@@ -15,8 +15,10 @@ import {
   SkirmishWindowId,
   WinConditionId,
 } from '../data/types';
+import { EXPEDITION_CATALOG } from '../engine/AnnoEconomy';
 import { GameEngine, getTrouwZone } from '../engine/GameEngine';
 import { loadCampaignProgress, loadGameSnapshot, SavedGameSnapshot, saveGameSnapshot } from '../engine/SaveManager';
+import { STANCE_MODS } from '../engine/TotalWarCombat';
 import { getLang, setLang, t, tAgeName, tFactionName, tFlagship, tMapName, tMeterName, toggleLang, tWindowName } from '../i18n';
 import { FogOfWar } from '../render/FogOfWar';
 import { HomeCityScene } from '../render/HomeCityScene';
@@ -66,7 +68,7 @@ export class GameUI {
   private showIdolatryModal = false;
   private showAgeUpModal = false;
   private hudMountedLayout: HudLayoutMode | null = null;
-  private hudKeys = { topbar: '', objectives: '', notifs: '', decrees: '', sel: '', cmd: '' };
+  private hudKeys = { topbar: '', objectives: '', notifs: '', decrees: '', sel: '', cmd: '', tw: '', anno: '' };
   private hudVals = new Map<string, string>();
   private activeEngineRef: GameEngine | null = null;
   private activePrimaryUnitId: string | null = null;
@@ -74,7 +76,7 @@ export class GameUI {
   private activeWorkerIds: string[] = [];
 
   private invalidateHud(): void {
-    this.hudKeys = { topbar: '', objectives: '', notifs: '', decrees: '', sel: '', cmd: '' };
+    this.hudKeys = { topbar: '', objectives: '', notifs: '', decrees: '', sel: '', cmd: '', tw: '', anno: '' };
   }
 
   private patchText(id: string, val: string): void {
@@ -271,6 +273,9 @@ export class GameUI {
                 <div class="mission-item ${m.isFlagship ? 'flagship' : ''}">
                   <div>
                     <span class="badge">M${m.missionNumber} · ${m.template}</span>
+                    ${m.playstyle === 'anno' ? '<span class="badge" style="color:#ffd870; border-color:#d49e38">⛵ ANNO</span>' : ''}
+                    ${m.playstyle === 'total_war' ? '<span class="badge" style="color:#ff9e94; border-color:#d9534f">⚔ TOTAL WAR</span>' : ''}
+                    ${m.playstyle === 'hybrid' ? '<span class="badge" style="color:#8fd3ff; border-color:#4b9ad4">⚔⛵ HYBRID</span>' : ''}
                     ${m.isFlagship ? '<span class="badge">VOORBEELD</span>' : ''}
                     ${prog.completed[m.id] ? `<span class="badge" style="color:var(--good); border-color:var(--good)">✓ ${prog.completed[m.id]}</span>` : ''}
                   </div>
@@ -448,7 +453,7 @@ export class GameUI {
     div.className = 'modal-backdrop';
     div.innerHTML = `
       <div class="modal-box panel-box">
-        <span class="badge">${m.scripture} · ${t('age')} ${AGES[m.age].roman} · ${m.template.toUpperCase()}</span>
+        <span class="badge">${m.scripture} · ${t('age')} ${AGES[m.age].roman} · ${m.template.toUpperCase()}${m.playstyle === 'anno' ? ' · ⛵ ANNO HANDEL' : m.playstyle === 'total_war' ? ' · ⚔ TOTAL WAR' : m.playstyle === 'hybrid' ? ' · ⚔⛵ HYBRID' : ''}</span>
         <h2>${tFlagship(m.flagshipKey, 'title', m.title)}</h2>
         <p style="font-size:14px; line-height:1.55; color:#f4e8ce">${tFlagship(m.flagshipKey, 'briefing', m.briefing)}</p>
         <p style="font-size:12px; color:#cbb996"><b>${t('uniqueBeat')}:</b> ${m.uniqueBeat}<br/><b>${t('heroes')}:</b> ${m.heroes.map((h) => HEROES[h]?.name || h).join(', ')} · <b>${t('level')}:</b> ${this.skDiff.toUpperCase()}</p>
@@ -612,13 +617,14 @@ export class GameUI {
         p.age === 1 && f.nomadStart
           ? [
               'house', 'well', 'kraal', 'altar', 'tent_camp', 'lumber_camp', 'mining_camp',
-              'granary', 'market', 'barracks', 'tabernacle', 'temple', 'smithy', 'stable',
-              'wall', 'gate', 'tower', 'fort', 'wonder',
+              'granary', 'market', 'harbor', 'workshop', 'warehouse', 'barracks', 'tabernacle',
+              'temple', 'smithy', 'stable', 'wall', 'gate', 'tower', 'fort', 'wonder',
             ]
           : [
               'house', 'well', 'granary', 'farm', 'lumber_camp', 'mining_camp',
-              'altar', 'tabernacle', 'temple', 'barracks', 'smithy', 'stable',
-              'siege_workshop', 'market', 'wall', 'gate', 'tower', 'fort', 'wonder',
+              'market', 'harbor', 'workshop', 'warehouse', 'altar', 'tabernacle',
+              'temple', 'barracks', 'smithy', 'stable', 'siege_workshop',
+              'wall', 'gate', 'tower', 'fort', 'wonder',
             ];
       for (const bk of buildOrder) {
         const bDef = BUILDINGS[bk];
@@ -667,6 +673,7 @@ export class GameUI {
 
       hudRoot.innerHTML = `
         <div class="hud-topbar" id="hudSecTopbar"></div>
+        <div class="hud-tw-bar panel-box" id="hudSecTotalWar" style="display:none"></div>
         <div class="hud-objectives panel-box" id="hudSecObjectives"></div>
         <div class="hud-notifications" id="hudSecNotifs"></div>
         <div class="hud-resources panel-box" id="hudSecResources">
@@ -686,7 +693,10 @@ export class GameUI {
             <button class="idolatry-btn danger" id="btnOpenIdolatry"></button>
           </div>
         </div>
-        <div class="hud-decrees panel-box" id="hudSecDecrees"></div>
+        <div class="hud-right-stack">
+          <div class="hud-decrees panel-box" id="hudSecDecrees"></div>
+          <div class="hud-anno panel-box" id="hudSecAnno" style="display:none"></div>
+        </div>
         <div class="hud-bottom panel-box" id="hudSecBottom">${bottomSkeleton}</div>
       `;
 
@@ -734,12 +744,13 @@ export class GameUI {
     const topbarKey = [
       p.age, engine.config.difficulty, engine.isNight, p.ageUpTarget, Math.round(p.ageUpProgress * 20),
       this.atmospherePreset, engine.activeFormation, this.gfxQuality, this.hudLayout, engine.paused,
-      activeCouncil?.id, lang,
+      engine.speedMultiplier, activeCouncil?.id, lang,
     ].join('|');
     if (topbarKey !== this.hudKeys.topbar) {
       this.hudKeys.topbar = topbarKey;
       const el = document.getElementById('hudSecTopbar');
       if (el) {
+        const stanceLbl = STANCE_MODS[engine.activeFormation]?.[lang === 'en' ? 'labelEn' : 'labelNl'] || engine.activeFormation;
         el.innerHTML = `
           <div class="hud-chip panel-box">
             <strong>${t('age')} ${ageInfo.roman} · ${engine.config.difficulty.toUpperCase()} ${engine.isNight ? `· ${t('night')}` : ''}</strong>
@@ -765,11 +776,12 @@ export class GameUI {
                 ? '🌧 Storm'
                 : '☀ Day'
             }</button>
-            <button id="btnCycleForm">${t('formation')}: ${engine.activeFormation}</button>
+            <button id="btnCycleForm" title="Z/X/C/V">${stanceLbl}</button>
+            <button id="btnCycleSpeed" title="Slow-Mo / Normal / Fast ([ / ])">${engine.speedMultiplier}×</button>
             <button id="btnCycleGfx">GFX: ${this.gfxQuality.toUpperCase()}</button>
             <button id="btnCycleLayout">HUD: ${this.hudLayout}</button>
             <button id="btnQuickSave">${t('save')}</button>
-            <button id="btnPause">${engine.paused ? t('resume') : t('pause')}</button>
+            <button id="btnPause" title="Space = Tactical Pause">${engine.paused ? `▶ ${t('resume')}` : `⏸ ${t('pause')}`}</button>
             <button id="btnMute">${t('audio')}</button>
             <button id="btnLangHud" class="primary">${lang.toUpperCase()}</button>
             <button id="btnMenu">${t('menu')}</button>
@@ -779,6 +791,95 @@ export class GameUI {
             <span>${activeCouncil ? activeCouncil.title : tFactionName(f.id, f.shortName)}</span>
           </div>
         `;
+      }
+    }
+
+    // 3b. Total War Tactical Stance & Balance-of-Power Bar (context-aware!)
+    const twEl = document.getElementById('hudSecTotalWar');
+    if (twEl) {
+      const showTw = engine.hasTotalWarHud();
+      const wantDisp = showTw ? 'flex' : 'none';
+      if (twEl.style.display !== wantDisp) twEl.style.display = wantDisp;
+      if (showTw) {
+        const bop = engine.getBalanceOfPower();
+        const pct = Math.round(bop.playerShare * 100);
+        const rallyCd = Math.ceil(engine.rallyCooldown);
+        const twKey = `${pct}|${bop.playerRouting}|${bop.enemyRouting}|${engine.activeFormation}|${rallyCd}|${lang}`;
+        if (twKey !== this.hudKeys.tw) {
+          this.hudKeys.tw = twKey;
+          twEl.innerHTML = `
+            <div class="tw-bop-wrap" title="Total War Balance of Power (Krachtsverhouding)">
+              <span class="tw-side ally">⚔ ${pct}%${bop.playerRouting > 0 ? ` (${bop.playerRouting}🏳)` : ''}</span>
+              <div class="tw-bop-bar"><div class="tw-bop-fill" style="width:${pct}%"></div></div>
+              <span class="tw-side enemy">${100 - pct}%${bop.enemyRouting > 0 ? ` (${bop.enemyRouting}🏳)` : ''} ⚔</span>
+            </div>
+            <div class="tw-stances">
+              <button class="${engine.activeFormation === 'line' ? 'active' : ''}" data-stance="line" title="Z">📏 ${lang === 'en' ? 'Line' : 'Linie'}</button>
+              <button class="${engine.activeFormation === 'shield_wall' ? 'active' : ''}" data-stance="shield_wall" title="X: -35% dmg, blocks Chariot Charge!">🛡 ${lang === 'en' ? 'Shield Wall' : 'Schildmuur'}</button>
+              <button class="${engine.activeFormation === 'wedge' ? 'active' : ''}" data-stance="wedge" title="C: +50% Charge & Speed">⚔ ${lang === 'en' ? 'Wedge' : 'Wig-Charge'}</button>
+              <button class="${engine.activeFormation === 'skirmish' ? 'active' : ''}" data-stance="skirmish" title="V: -42% arrow damage">🏹 ${lang === 'en' ? 'Loose' : 'Verspreid'}</button>
+              <button id="btnRallyHorn" class="primary" ${rallyCd > 0 ? 'disabled' : ''} title="R: Rally routing troops (+26 Morale)">🎺 ${rallyCd > 0 ? `${rallyCd}s` : (lang === 'en' ? 'Rally!' : 'Herpak!')}</button>
+            </div>
+          `;
+        }
+      }
+    }
+
+    // 3c. Anno Trade, Needs & Overseas Expeditions Panel (context-aware!)
+    const annoEl = document.getElementById('hudSecAnno');
+    if (annoEl) {
+      const showAnno = engine.hasAnnoMode();
+      const wantDisp = showAnno ? 'block' : 'none';
+      if (annoEl.style.display !== wantDisp) annoEl.style.display = wantDisp;
+      if (showAnno) {
+        const rg = p.refinedGoods;
+        const cn = p.cityNeeds;
+        const expSummary = p.expeditions.map((e) => `${e.destId}:${Math.round(e.progress)}`).join(',');
+        const annoKey = [
+          Math.floor(rg.bread), Math.floor(rg.cedar), Math.floor(rg.masonry), Math.floor(rg.ophirGold),
+          cn.waterFoodPct, cn.craftMarketPct, cn.luxuryFaithPct, cn.prosperityTier, cn.taxGoldPerMin,
+          expSummary, lang,
+        ].join('|');
+        if (annoKey !== this.hudKeys.anno) {
+          this.hudKeys.anno = annoKey;
+          const tierName = cn.prosperityTier === 3
+            ? (lang === 'en' ? 'III Golden Capital' : 'III Gouden Hoofdstad')
+            : cn.prosperityTier === 2
+            ? (lang === 'en' ? 'II Trade City' : 'II Handelsstad')
+            : (lang === 'en' ? 'I Settlement' : 'I Dorp');
+          annoEl.innerHTML = `
+            <h2>⛵ ANNO · ${tierName} <small>(+${cn.taxGoldPerMin}G/m)</small></h2>
+            <div class="anno-needs">
+              <div class="anno-need-row"><span>💧 ${lang === 'en' ? 'Water/Bread' : 'Water/Brood'}</span><div class="anno-bar"><i style="width:${cn.waterFoodPct}%; background:#5bc8f5"></i></div><b>${cn.waterFoodPct}%</b></div>
+              <div class="anno-need-row"><span>🏺 ${lang === 'en' ? 'Craft/Market' : 'Ambacht'}</span><div class="anno-bar"><i style="width:${cn.craftMarketPct}%; background:#e6a23c"></i></div><b>${cn.craftMarketPct}%</b></div>
+              <div class="anno-need-row"><span>✨ ${lang === 'en' ? 'Ophir/Faith' : 'Ofir/Tempel'}</span><div class="anno-bar"><i style="width:${cn.luxuryFaithPct}%; background:#ffd45e"></i></div><b>${cn.luxuryFaithPct}%</b></div>
+            </div>
+            <div class="anno-goods">
+              <span title="Brood / Bread">🍞 ${Math.floor(rg.bread)}</span>
+              <span title="Bewerkt Cederhout / Cedar">🌲 ${Math.floor(rg.cedar)}</span>
+              <span title="Gehouwen Steen / Masonry">🏛 ${Math.floor(rg.masonry)}</span>
+              <span title="Ofir-Goud & Specerijen / Ophir Gold">✨ ${Math.floor(rg.ophirGold)}</span>
+            </div>
+            <div class="anno-exp-grid">
+              ${(['ophir', 'tyre', 'tarshish', 'sheba'] as const)
+                .map((did) => {
+                  const tpl = EXPEDITION_CATALOG[did];
+                  return `<button class="anno-exp-btn" data-expedition="${did}" title="${lang === 'en' ? tpl.descEn : tpl.descNl}">
+                    <b>${lang === 'en' ? tpl.nameEn : tpl.nameNl}</b>
+                    <small>${formatCostShort(tpl.cost)}</small>
+                  </button>`;
+                })
+                .join('')}
+            </div>
+            ${
+              p.expeditions.length > 0
+                ? `<div class="anno-active-exps">${p.expeditions
+                    .map((ex) => `<div class="anno-exp-prog"><span>${ex.name}</span><div class="anno-bar"><i style="width:${Math.round(ex.progress)}%; background:#ffd45e"></i></div><b>${Math.round(ex.progress)}%</b></div>`)
+                    .join('')}</div>`
+                : ''
+            }
+          `;
+        }
       }
     }
 
@@ -1009,17 +1110,18 @@ export class GameUI {
       }
     }
 
-    // 4. 3D Character Nametags for Heroes & Named Story Figures (Lot, Abraham, Angels, Melchizedek, Kedorlaomer!)
+    // 4. 3D Character Nametags for Heroes, Named Story Figures & Total War Routing Flags (🏳 Vlucht!)
     for (const u of engine.units) {
       if (u.hp <= 0 || u.garrisonedInId) continue;
-      if (!u.isHero && !u.customLabel) continue;
+      const isRouting = u.state === 'rout';
+      if (!u.isHero && !u.customLabel && !isRouting) continue;
       if (fog && engine.areEnemies(0, u.owner) && !fog.isVisible(u.x, u.z)) continue;
       const sc = projectFn(u.x, u.z);
       const visible = sc.x > minX && sc.x < maxX && sc.y > 68 && sc.y < maxY;
       const uid = `cn_${u.id}`;
       activeIds.add(uid);
       let el = document.getElementById(uid);
-      const roleClass = u.owner === 0 ? 'ally' : u.owner === 2 ? 'special' : 'enemy';
+      const roleClass = isRouting ? 'routing' : u.owner === 0 ? 'ally' : u.owner === 2 ? 'special' : 'enemy';
       if (!el) {
         el = document.createElement('div');
         el.id = uid;
@@ -1032,7 +1134,9 @@ export class GameUI {
         el.style.left = `${sc.x.toFixed(0)}px`;
         el.style.top = `${(sc.y - 34).toFixed(0)}px`;
         const hDef = u.heroId ? HEROES[u.heroId] : null;
-        const txt = u.customLabel || (hDef ? `👑 ${hDef.name}` : '');
+        const txt = isRouting
+          ? (lang === 'en' ? '🏳 Routing!' : '🏳 Vlucht!')
+          : u.customLabel || (hDef ? `👑 ${hDef.name}` : '');
         if (el.textContent !== txt) el.textContent = txt;
       }
     }
@@ -1098,6 +1202,21 @@ export class GameUI {
         if (!engine.triggerDecree(0, did, false)) engine.triggerDecree(0, did, true);
         return;
       }
+      const stanceEl = target.closest('[data-stance]') as HTMLElement | null;
+      if (stanceEl) {
+        const st = stanceEl.dataset.stance as 'line' | 'shield_wall' | 'wedge' | 'skirmish';
+        engine.setFormationForSelected(st);
+        this.hudKeys.topbar = '';
+        this.hudKeys.tw = '';
+        return;
+      }
+      const expEl = target.closest('[data-expedition]') as HTMLElement | null;
+      if (expEl) {
+        const did = expEl.dataset.expedition as 'ophir' | 'tyre' | 'tarshish' | 'sheba';
+        engine.launchExpedition(0, did);
+        this.hudKeys.anno = '';
+        return;
+      }
 
       const btn = target.closest('button') as HTMLElement | null;
       if (!btn || !btn.id) return;
@@ -1110,12 +1229,25 @@ export class GameUI {
           this.hudKeys.topbar = '';
           break;
         case 'btnCycleForm': {
-          const order: ('line' | 'wedge' | 'box')[] = ['line', 'wedge', 'box'];
-          engine.activeFormation = order[(order.indexOf(engine.activeFormation) + 1) % order.length];
-          engine.notify(`Formatie gewijzigd naar: ${engine.activeFormation.toUpperCase()}`, 'info');
+          const order: ('line' | 'shield_wall' | 'wedge' | 'skirmish')[] = ['line', 'shield_wall', 'wedge', 'skirmish'];
+          const idx = order.indexOf(engine.activeFormation as 'line' | 'shield_wall' | 'wedge' | 'skirmish');
+          engine.setFormationForSelected(order[(idx + 1) % order.length]);
+          this.hudKeys.topbar = '';
+          this.hudKeys.tw = '';
+          break;
+        }
+        case 'btnCycleSpeed': {
+          const speeds = [0.5, 1, 2];
+          const cur = speeds.findIndex((s) => Math.abs(s - engine.speedMultiplier) < 0.1);
+          engine.speedMultiplier = speeds[(cur + 1) % speeds.length];
+          engine.notify(`Snelheid: ${engine.speedMultiplier}×`, 'info');
           this.hudKeys.topbar = '';
           break;
         }
+        case 'btnRallyHorn':
+          engine.rallyTroops(0);
+          this.hudKeys.tw = '';
+          break;
         case 'btnQuickSave':
           if (saveGameSnapshot(engine)) engine.notify('Spel opgeslagen!', 'good');
           else engine.notify('Opslaan mislukt.', 'warn');

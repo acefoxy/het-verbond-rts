@@ -1,4 +1,9 @@
 import { GameConfig } from '../data/types';
+import {
+  createInitialCityNeeds,
+  createInitialCompletedExpeditions,
+  createInitialRefinedGoods,
+} from './AnnoEconomy';
 import { GameEngine } from './GameEngine';
 
 const PROGRESS_KEY = 'het_verbond_campaign_progress_v1';
@@ -81,7 +86,13 @@ export function loadGameSnapshot(): SavedGameSnapshot | null {
 export function restoreEngineFromSnapshot(engine: GameEngine, snap: SavedGameSnapshot): void {
   engine.elapsed = snap.elapsed;
   engine.isNight = snap.isNight;
-  engine.players = snap.players;
+  engine.players = snap.players.map((p) => ({
+    ...p,
+    refinedGoods: p.refinedGoods || createInitialRefinedGoods(),
+    expeditions: p.expeditions || [],
+    completedExpeditions: p.completedExpeditions || createInitialCompletedExpeditions(),
+    cityNeeds: p.cityNeeds || createInitialCityNeeds(),
+  }));
   engine.units = snap.units;
   engine.buildings = snap.buildings;
   engine.nodes = snap.nodes;

@@ -467,8 +467,8 @@ export class WorldMapView {
     const eyebrowText =
       this.mode === 'all'
         ? lang === 'en'
-          ? 'ATLAS OF THE ANCIENT NEAR EAST · ALL 12 CAMPAIGNS (2000–430 BC)'
-          : 'ATLAS VAN HET OUDE NABIJE OOSTEN · ALLE 12 CAMPAGNES (2000–430 v.CHR.)'
+          ? 'ATLAS OF THE ANCIENT NEAR EAST · ALL 14 CAMPAIGNS (2000–430 BC)'
+          : 'ATLAS VAN HET OUDE NABIJE OOSTEN · ALLE 14 CAMPAGNES (2000–430 v.CHR.)'
         : this.mode === 'setpieces'
         ? lang === 'en'
           ? 'NINE ICONIC BIBLICAL SETPIECE BATTLEFIELDS ON THE WORLD MAP'
@@ -478,8 +478,8 @@ export class WorldMapView {
     const journeyText =
       this.mode === 'all'
         ? lang === 'en'
-          ? 'Drag to pan · Scroll to zoom · Click any numbered campaign emblem (1–12) to march its route.'
-          : 'Sleep om te schuiven · Scroll om te zoomen · Klik op een campagne-embleem (1–12) om de tocht te volgen.'
+          ? 'Drag to pan · Scroll to zoom · Click any numbered campaign emblem (1–14) to march its route.'
+          : 'Sleep om te schuiven · Scroll om te zoomen · Klik op een campagne-embleem (1–14) om de tocht te volgen.'
         : this.mode === 'setpieces'
         ? lang === 'en'
           ? 'Click any golden ★ battlefield pin from Egypt to Babylon to play its custom-scripted biblical setpiece!'
@@ -512,7 +512,7 @@ export class WorldMapView {
               ★ ${lang === 'en' ? '9 Setpieces' : '9 Setpieces'}
             </button>
             <button id="wmAllToggle" class="${this.mode === 'all' ? 'primary' : ''}">
-              ${lang === 'en' ? 'All 12 Campaigns' : 'Alle 12 Campagnes'}
+              ${lang === 'en' ? 'All 14 Campaigns' : 'Alle 14 Campagnes'}
             </button>
             <button id="wmStyleToggle" title="Satellite / Parchment">
               ${this.mapStyle === 'satellite' ? (lang === 'en' ? '📜 Parchment' : '📜 Perkament') : (lang === 'en' ? '🌍 Satellite' : '🌍 Satelliet')}
@@ -621,6 +621,8 @@ export class WorldMapView {
       10: [550, 152],
       11: [492, 316],
       12: [824, 356],
+      13: [430, 584],
+      14: [462, 294],
     };
     return CAMPAIGNS.map((c) => {
       const r = CAMPAIGN_ROUTES[c.id];
@@ -742,6 +744,9 @@ export class WorldMapView {
             ${
               mission
                 ? `<span class="badge">M${mission.missionNumber} · ${mission.scripture}</span>
+                   ${mission.playstyle === 'anno' ? `<span class="badge" style="color:#ffd870; border-color:#d49e38; background:rgba(160,110,20,0.28)">⛵ ANNO HANDEL</span>` : ''}
+                   ${mission.playstyle === 'total_war' ? `<span class="badge" style="color:#ff9e94; border-color:#d9534f; background:rgba(150,30,24,0.28)">⚔ TOTAL WAR</span>` : ''}
+                   ${mission.playstyle === 'hybrid' ? `<span class="badge" style="color:#8fd3ff; border-color:#4b9ad4; background:rgba(30,90,145,0.28)">⚔⛵ HYBRID</span>` : ''}
                    ${mission.isFlagship ? `<span class="badge" style="color:#ffd666; border-color:#ffd666">★ SETPIECE</span>` : ''}
                    ${isDone ? `<span class="badge" style="color:var(--good); border-color:var(--good)">✓ ${completed[mission.id]}</span>` : ''}`
                 : `<span class="badge" style="border-color:${route.color}; color:${route.accentColor}">${lang === 'en' ? 'HISTORICAL WAYPOINT' : 'HISTORISCH ETAPPE-PUNT'}</span>`
@@ -818,8 +823,8 @@ export class WorldMapView {
           <p style="margin:0; font-size:12px; color:#dfd0b0; line-height:1.4">
             ${
               lang === 'en'
-                ? 'Click any numbered campaign emblem (1–12) or route on the map to follow Abraham from Ur to Canaan, Moses across the Red Sea, David’s Kingdom, Exile in Babylon, and Nehemiah’s Return.'
-                : 'Klik op een genummerd campagne-embleem (1–12) of route op de kaart om Abraham van Ur naar Kanaän, Mozes door de Schelfzee, Davids koninkrijk, ballingschap in Babel en de terugkeer onder Nehemia te volgen.'
+                ? 'Click any numbered campaign emblem (1–14) or route on the map to follow Abraham from Ur to Canaan, Moses across the Red Sea, David’s Kingdom, Solomon’s Ophir Fleet, Great Biblical Battles, and Nehemiah’s Return.'
+                : 'Klik op een genummerd campagne-embleem (1–14) of route op de kaart om Abraham van Ur naar Kanaän, Mozes door de Schelfzee, Davids koninkrijk, Salomo’s Ofir-vloot, Grote Veldslagen en Nehemia’s terugkeer te volgen.'
             }
           </p>
         </div>

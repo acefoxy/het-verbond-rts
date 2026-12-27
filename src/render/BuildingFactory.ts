@@ -6,6 +6,7 @@ import { ATMOSPHERE_UNIFORMS, getGlowingWindowMaterial } from './AtmosphereContr
 import { mergeStaticGroupByMaterial } from './MeshOptimizer';
 import { modelRegistry } from './ModelRegistry';
 import { getPBRMaterials } from './TextureAtlas';
+import { createBiblicalRiverBoat } from './WaterAndBridges';
 
 interface CachedBuildingMaterials {
   baseStone: THREE.MeshStandardMaterial;
@@ -83,16 +84,12 @@ function createWavingBannerMat(colorHex: number): THREE.MeshStandardMaterial {
 }
 
 function tryCreateGlbBuilding(
-  kind: BuildingKind,
-  factionId: FactionId,
+  _kind: BuildingKind,
+  _factionId: FactionId,
   _age: number,
   _r: number
 ): THREE.Group | null {
-  const fDef = FACTIONS[factionId];
-  const arch = fDef.architecture;
-  if (kind === 'market') {
-    return modelRegistry.instantiate('market', 4.8, arch.wallColor);
-  }
+  // Hand-crafted Near-Eastern limestone & saffron-canopy bazaar replaces un-textured scanned GLB
   return null;
 }
 
@@ -782,6 +779,148 @@ function buildDetailedBuildingUncached(
     const border = new THREE.Mesh(new THREE.BoxGeometry(r * 1.94, 0.24, 0.2), baseStone);
     border.position.set(0, 0.12, r * 0.92);
     g.add(border);
+  } else if (kind === 'harbor') {
+    // Anno Phoenician/Solomonic Trade Harbor: stone quay, timber jetty, cargo crane & moored Tarshish merchant ship!
+    const quay = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.9, 3.6), baseStone);
+    quay.position.set(0, 0.45, -0.7);
+    quay.castShadow = true;
+    quay.receiveShadow = true;
+    g.add(quay);
+
+    const storehouse = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.3, 2.4), upperPlaster);
+    storehouse.position.set(-1.1, 1.9, -1.0);
+    storehouse.castShadow = true;
+    storehouse.receiveShadow = true;
+    g.add(storehouse);
+
+    const hRoof = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.0, 4), roofMat);
+    hRoof.rotation.y = Math.PI / 4;
+    hRoof.position.set(-1.1, 3.55, -1.0);
+    hRoof.castShadow = true;
+    g.add(hRoof);
+
+    // Timber pier jutting forward + cargo crane
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.28, 3.4), mats.wood);
+    pier.position.set(1.5, 0.72, 1.5);
+    pier.castShadow = true;
+    g.add(pier);
+    for (const pz of [0.3, 1.6, 2.9]) {
+      for (const px of [0.7, 2.3]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 1.1, 6), mats.wood);
+        post.position.set(px, 0.32, pz);
+        g.add(post);
+      }
+    }
+    const craneMast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 3.4, 7), mats.wood);
+    craneMast.position.set(1.6, 2.3, 0.5);
+    craneMast.castShadow = true;
+    g.add(craneMast);
+    const craneArm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 2.4, 6), mats.wood);
+    craneArm.position.set(1.6, 3.5, 1.35);
+    craneArm.rotation.x = Math.PI * 0.32;
+    g.add(craneArm);
+
+    // Moored Tarshish merchant sailboat right alongside the jetty!
+    const boat = createBiblicalRiverBoat(fDef.teamColorNum);
+    boat.position.set(-0.75, 0.22, 2.15);
+    boat.rotation.y = Math.PI * 0.45;
+    boat.scale.setScalar(0.72);
+    g.add(boat);
+
+    addScannedProps(1.75, -0.55);
+  } else if (kind === 'market') {
+    // Authentic Biblical Near-Eastern Bazaar: limestone plaza, cedar stalls, saffron & crimson awnings, spice sacks & amphorae!
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.35, 4.4), baseStone);
+    plaza.position.y = 0.18;
+    plaza.castShadow = true;
+    plaza.receiveShadow = true;
+    g.add(plaza);
+    const awningCols = [0xc9422c, 0xd99b26];
+    for (let s = 0; s < 2; s++) {
+      const sx = s === 0 ? -1.45 : 1.45;
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 2.8), mats.wood);
+      counter.position.set(sx, 0.78, 0);
+      counter.castShadow = true;
+      g.add(counter);
+      for (const pz of [-1.25, 1.25]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 2.35, 6), mats.wood);
+        post.position.set(sx + (s === 0 ? -0.75 : 0.75), 1.48, pz);
+        post.castShadow = true;
+        g.add(post);
+      }
+      const canopy = new THREE.Mesh(
+        new THREE.BoxGeometry(2.25, 0.14, 3.15),
+        new THREE.MeshStandardMaterial({ color: awningCols[s], roughness: 0.78 })
+      );
+      canopy.position.set(sx, 2.65, 0);
+      canopy.rotation.z = s === 0 ? -0.18 : 0.18;
+      canopy.castShadow = true;
+      g.add(canopy);
+    }
+    // Central trade scales / spice jars
+    const rug = new THREE.Mesh(
+      new THREE.BoxGeometry(1.4, 0.06, 2.2),
+      new THREE.MeshStandardMaterial({ color: 0x7a2420, roughness: 0.9 })
+    );
+    rug.position.set(0, 0.39, 0);
+    g.add(rug);
+    addScannedProps(1.7, 1.6);
+  } else if (kind === 'workshop') {
+    // Anno Artisan Guild Workshop: stone base, timber frame, pitched tile roof, cedar lumber rack & warm chimney!
+    const body = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.4, 3.2), upperPlaster);
+    body.position.set(0, 1.25, 0);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    g.add(body);
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.55, 3.5), baseStone);
+    plinth.position.y = 0.28;
+    g.add(plinth);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(2.9, 1.25, 4), roofMat);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 3.05;
+    roof.castShadow = true;
+    g.add(roof);
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 1.7, 8), baseStone);
+    chimney.position.set(1.15, 3.2, -0.8);
+    chimney.castShadow = true;
+    g.add(chimney);
+    const smokeAnchor = new THREE.Object3D();
+    smokeAnchor.name = 'hearthSmoke';
+    smokeAnchor.position.set(1.15, 4.15, -0.8);
+    g.add(smokeAnchor);
+    // Stacked cedar beams beside workshop
+    for (let i = 0; i < 4; i++) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.1, 6), mats.wood);
+      log.rotation.z = Math.PI / 2;
+      log.position.set(-0.3, 0.26 + (i >= 2 ? 0.24 : 0), 2.0 + (i % 2) * 0.3);
+      g.add(log);
+    }
+    addGlowingWindows(3.8, 3.2, 1.5);
+    addScannedProps(1.6, 1.55);
+  } else if (kind === 'warehouse') {
+    // Anno Royal Storehouse / Warehouse: massive arched stone hall with buttresses, timber doors & cargo yard!
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.8, 3.6), baseStone);
+    hall.position.set(0, 1.45, 0);
+    hall.castShadow = true;
+    hall.receiveShadow = true;
+    g.add(hall);
+    const vault = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 4.7, 12, 1, false, 0, Math.PI), roofMat);
+    vault.rotation.z = Math.PI / 2;
+    vault.position.set(0, 2.82, 0);
+    vault.castShadow = true;
+    g.add(vault);
+    for (const bx of [-2.1, -0.7, 0.7, 2.1]) {
+      const butt = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.4, 3.95), baseStone);
+      butt.position.set(bx, 1.2, 0);
+      g.add(butt);
+    }
+    const bigDoor = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.85, 0.22), mats.wood);
+    bigDoor.position.set(0, 0.95, 1.82);
+    g.add(bigDoor);
+    const goldCrest = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.28, 0.28), accentMat);
+    goldCrest.position.set(0, 2.1, 1.84);
+    g.add(goldCrest);
+    addScannedProps(1.9, 1.9);
   } else if (kind === 'altar') {
     const base = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.52, 2.4), baseStone);
     base.position.y = 0.35;

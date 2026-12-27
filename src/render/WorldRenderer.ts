@@ -7,11 +7,12 @@ import { clearBuildingBlueprintCache, createDetailedBuilding } from './BuildingF
 import { buildRichEnvironment, createDetailedTree, createReflectiveWaterDisc, EnvironmentHandles } from './EnvironmentBuilder';
 import { FireSmokeFX } from './FireSmokeFX';
 import { FogOfWar } from './FogOfWar';
-import { disposeObject3D } from './MeshOptimizer';
+import { disposeObject3D, mergeStaticGroupByMaterial } from './MeshOptimizer';
 import { modelRegistry } from './ModelRegistry';
 import { AtmospherePreset, GraphicsQuality, PostFXPipeline } from './PostFX';
 import { getPBRMaterials } from './TextureAtlas';
 import { createDetailedUnit } from './UnitFactory';
+import { createBiblicalRiverBoat } from './WaterAndBridges';
 
 export class WorldRenderer {
   public scene: THREE.Scene;
@@ -43,6 +44,7 @@ export class WorldRenderer {
   private waterMeshes = new Map<string, THREE.Group>();
   private projectileMeshes = new Map<string, THREE.Object3D>();
   private effectMeshes = new Map<string, THREE.Group>();
+  private expeditionShips = new Map<string, THREE.Group>();
   private workParticles: { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; color: number; life: number; maxLife: number }[] = [];
   private workParticleMesh!: THREE.InstancedMesh;
   private workDummy = new THREE.Object3D();
@@ -260,6 +262,7 @@ export class WorldRenderer {
     this.syncNodes();
     this.syncBuildings(dt);
     this.syncUnits();
+    this.syncExpeditionShips();
     this.syncProjectilesAndEffects();
     // Drain mission-triggered fire & brimstone explosions (e.g. Judgment of Sodom!)
     const bursts = this.engine.missionData?.fireBursts as { x: number; z: number; scale: number }[] | undefined;
@@ -672,6 +675,47 @@ export class WorldRenderer {
         this.scene.remove(g);
         disposeObject3D(g);
         this.unitMeshes.delete(id);
+      }
+    }
+  }
+
+  /** Renders visible 3D Phoenician Tarshish merchant ships sailing out & returning for Anno expeditions! */
+  private syncExpeditionShips(): void {
+    const exps = this.engine.players[0]?.expeditions || [];
+    const activeIds = new Set<string>();
+    const harbor = this.engine.buildings.find((b) => b.owner === 0 && (b.kind === 'harbor' || b.kind === 'market') && b.completed);
+
+    for (let i = 0; i < exps.length; i++) {
+      const exp = exps[i];
+      activeIds.add(exp.id);
+      let ship = this.expeditionShips.get(exp.id);
+      if (!ship) {
+        const sailCol = exp.destId === 'ophir' ? 0xe6b43c : exp.destId === 'tyre' ? 0x9b2c4e : exp.destId === 'tarshish' ? 0x2b6cb0 : 0x3b8c5a;
+        ship = mergeStaticGroupByMaterial(createBiblicalRiverBoat(sailCol));
+        ship.scale.setScalar(1.05);
+        this.expeditionShips.set(exp.id, ship);
+        this.scene.add(ship);
+      }
+      // Smooth outbound (0..50%) & homebound (50..100%) voyage arc along the sea/river channel!
+      const p = exp.progress / 100;
+      const distOut = p <= 0.5 ? p * 2 : (1 - p) * 2;
+      const mapHasRiver = MAP_TYPES[this.engine.config.mapType]?.hasRiver;
+      const baseX = mapHasRiver ? 0.0 : (harbor ? harbor.x + 2.5 : 0);
+      const baseZ = harbor ? harbor.z + 1.5 : 12;
+      const heading = p <= 0.5 ? 0 : Math.PI;
+      const sx = baseX + (i === 0 ? -1.8 : 1.8) + Math.sin(this.animTime * 0.7 + i) * 0.5;
+      const sz = baseZ + distOut * 34;
+      const sy = (mapHasRiver ? -0.04 : Math.max(-0.02, this.engine.getElevationAt(sx, sz) + 0.08)) + Math.sin(this.animTime * 2.4 + i) * 0.07;
+      ship.position.set(sx, sy, sz);
+      ship.rotation.y = heading;
+      ship.rotation.z = Math.sin(this.animTime * 1.9 + i) * 0.06;
+    }
+
+    for (const [id, ship] of this.expeditionShips) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(ship);
+        disposeObject3D(ship);
+        this.expeditionShips.delete(id);
       }
     }
   }

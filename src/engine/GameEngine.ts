@@ -5,10 +5,12 @@ import { BUILDINGS, TECHS, UNITS } from '../data/unitsAndBuildings';
 import {
   ActiveDilemma,
   AgeNumber,
+  BalanceOfPower,
   BuildingKind,
   ClickMarkerEvent,
   EntityBuilding,
   EntityUnit,
+  ExpeditionDestId,
   FactionId,
   FloatingTextEvent,
   FormationType,
@@ -23,8 +25,21 @@ import {
   TrouwZone,
   WaterPoint,
 } from '../data/types';
+import {
+  createInitialCityNeeds,
+  createInitialCompletedExpeditions,
+  createInitialRefinedGoods,
+  EXPEDITION_CATALOG,
+  tickAnnoEconomySecond,
+} from './AnnoEconomy';
 import { applySeparationAndCollision, FlowFieldNavigator } from './Pathfinder';
 import { markMissionCompleted } from './SaveManager';
+import {
+  computeBalanceOfPower,
+  evaluateTotalWarStrike,
+  STANCE_MODS,
+  updateUnitRoutingState,
+} from './TotalWarCombat';
 
 export interface ProjectileVisual {
   id: string;
@@ -77,6 +92,7 @@ export class GameEngine {
   public floatingTexts: FloatingTextEvent[] = [];
   public clickMarkers: ClickMarkerEvent[] = [];
   public activeFormation: FormationType = 'line';
+  public rallyCooldown = 0;
   private lastAttackAlert = -30;
   private navigator = new FlowFieldNavigator();
 
@@ -155,6 +171,10 @@ export class GameEngine {
         righteousGovernance: true,
         foodStorageCap: 2500,
         score: 0,
+        refinedGoods: createInitialRefinedGoods(),
+        expeditions: [],
+        completedExpeditions: createInitialCompletedExpeditions(),
+        cityNeeds: createInitialCityNeeds(),
       };
     };
 
@@ -415,6 +435,9 @@ export class GameEngine {
 
   public spawnUnit(defId: string, owner: number, x: number, z: number): EntityUnit {
     const def = UNITS[defId] || UNITS.spearman;
+    if (this.getTerrainAt(x, z) === 'water') {
+      x = x < 0 ? -7.5 : 7.5;
+    }
     const u: EntityUnit = {
       id: genId('u'),
       defId,
@@ -445,6 +468,9 @@ export class GameEngine {
 
   public spawnHero(heroId: string, owner: number, x: number, z: number): EntityUnit {
     const hDef = HEROES[heroId] || HEROES.david;
+    if (this.getTerrainAt(x, z) === 'water') {
+      x = x < 0 ? -7.5 : 7.5;
+    }
     const u: EntityUnit = {
       id: genId('hero'),
       defId: 'hero',
@@ -923,8 +949,12 @@ export class GameEngine {
         break;
       case 'gideon_300':
         for (const e of enemyUnits) {
-          e.morale = Math.max(5, e.morale - 50);
-          e.hp -= 25;
+          e.morale = Math.max(5, e.morale - 60);
+          e.hp -= 45;
+        }
+        for (const u of ownUnits) {
+          u.morale = 100;
+          u.buffAttackUntil = Math.max(u.buffAttackUntil, this.elapsed + 15);
         }
         break;
       case 'david_sling': {
@@ -1037,23 +1067,140 @@ export class GameEngine {
     }
   }
 
+  public setFormationForSelected(stance: FormationType): void {
+    this.activeFormation = stance;
+    let count = 0;
+    for (const u of this.units) {
+      if (u.owner === 0 && u.selected && u.hp > 0) {
+        u.stance = stance;
+        count++;
+      }
+    }
+    const label = STANCE_MODS[stance]?.labelNl || stance;
+    this.notify(
+      count > 0 ? `Formatie: ${label} toegepast op ${count} eenheid/eenheden.` : `Standaard formatie: ${label}.`,
+      'info'
+    );
+  }
+
+  public rallyTroops(owner: number): boolean {
+    if (this.rallyCooldown > 0) return false;
+    this.rallyCooldown = 20;
+    let rallied = 0;
+    const hero = this.units.find((u) => u.owner === owner && u.isHero && u.hp > 0);
+    for (const u of this.units) {
+      if (u.owner !== owner || u.hp <= 0) continue;
+      u.morale = Math.min(100, u.morale + 26);
+      if (u.state === 'rout') {
+        u.state = 'idle';
+        u.routTimer = 0;
+        rallied++;
+        this.addFloatingText(u.x, u.z, '🎺 HERPAKT!', '#7be888');
+      }
+    }
+    if (hero) {
+      this.effects.push({ id: genId('fx'), x: hero.x, z: hero.z, color: 0xf5d46b, radius: 14, age: 0, maxAge: 1.4 });
+    }
+    if (owner === 0) {
+      this.notify(
+        rallied > 0 ? `🎺 VELDHOORN! ${rallied} vluchtende eenheden herpakken zich (+26 Moreel)!` : '🎺 Veldhoorn geblazen! (+26 Moreel voor het leger)',
+        'good'
+      );
+      this.onAudioCue?.('ability');
+    }
+    return true;
+  }
+
+  public getBalanceOfPower(): BalanceOfPower {
+    return computeBalanceOfPower(this.units, (a, b) => this.areEnemies(a, b));
+  }
+
+  public hasAnnoMode(): boolean {
+    if (this.config.mission?.playstyle === 'anno') return true;
+    return this.buildings.some(
+      (b) => b.owner === 0 && b.hp > 0 && (b.kind === 'harbor' || b.kind === 'workshop' || b.kind === 'warehouse')
+    );
+  }
+
+  public hasTotalWarHud(): boolean {
+    if (this.config.mission?.playstyle === 'total_war') return true;
+    const combatCount = this.units.filter((u) => u.hp > 0 && (u.isHero || (UNITS[u.defId]?.attack || 0) > 4)).length;
+    return combatCount >= 10;
+  }
+
+  public launchExpedition(owner: number, destId: ExpeditionDestId): boolean {
+    const p = this.players[owner];
+    if (!p) return false;
+    const tpl = EXPEDITION_CATALOG[destId];
+    if (!tpl) return false;
+
+    const hasHarbor = this.buildings.some((b) => b.owner === owner && b.kind === 'harbor' && b.completed && b.hp > 0);
+    const hasMarket = this.buildings.some((b) => b.owner === owner && b.kind === 'market' && b.completed && b.hp > 0);
+    if (destId === 'sheba' ? !hasHarbor && !hasMarket : !hasHarbor) {
+      if (owner === 0) this.notify('Bouw eerst een ⚓ Handelshaven om overzeese Tarsis-schepen uit te zenden!', 'warn');
+      return false;
+    }
+    if (p.expeditions.length >= 2) {
+      if (owner === 0) this.notify('Maximaal 2 overzeese expedities tegelijk op zee!', 'warn');
+      return false;
+    }
+    if (!this.canAfford(owner, tpl.cost)) {
+      if (owner === 0) this.notify('Onvoldoende grondstoffen voor deze expeditie.', 'warn');
+      return false;
+    }
+    this.payCost(owner, tpl.cost);
+    const exp = {
+      id: genId('exp'),
+      destId,
+      name: tpl.nameNl,
+      progress: 0,
+      durationSec: tpl.durationSec,
+      eventTriggered: false,
+      bonusMult: 1.0,
+      rewardGold: tpl.rewardGold,
+      rewardFood: tpl.rewardFood,
+      rewardWood: tpl.rewardWood,
+      rewardMetal: tpl.rewardMetal,
+      rewardGoods: { ...tpl.rewardGoods },
+      bonusChariots: tpl.bonusChariots,
+    };
+    p.expeditions.push(exp);
+    if (owner === 0) {
+      this.notify(`${tpl.nameNl} (${tpl.scripture}) kiest zee vanuit de haven!`, 'good');
+      this.onAudioCue?.('build');
+    }
+    return true;
+  }
+
   public commandMove(unitIds: string[], x: number, z: number, isAttackMove = false): void {
     const count = unitIds.length;
     const cols = Math.ceil(Math.sqrt(count));
     this.addClickMarker(x, z, isAttackMove ? 0xd9534f : 0x7be888);
     unitIds.forEach((id, idx) => {
       const u = this.units.find((x) => x.id === id && x.hp > 0 && !x.garrisonedInId);
-      if (!u) return;
+      if (!u || u.state === 'rout') return;
+      u.stance = this.activeFormation;
       let ox = 0;
       let oz = 0;
       if (this.activeFormation === 'line') {
-        ox = (idx - (count - 1) / 2) * 2.0;
+        ox = (idx - (count - 1) / 2) * 2.1;
         oz = 0;
+      } else if (this.activeFormation === 'shield_wall') {
+        const half = Math.ceil(count / 2);
+        const row = idx < half ? 0 : 1;
+        const col = idx < half ? idx : idx - half;
+        ox = (col - (half - 1) / 2) * 1.45;
+        oz = row * 1.5;
       } else if (this.activeFormation === 'wedge') {
         const rank = Math.floor((idx + 1) / 2);
         const side = idx % 2 === 0 ? 1 : -1;
         ox = idx === 0 ? 0 : side * rank * 1.9;
         oz = rank * 1.8;
+      } else if (this.activeFormation === 'skirmish') {
+        const row = Math.floor(idx / cols);
+        const col = idx % cols;
+        ox = (col - (cols - 1) / 2) * 3.2;
+        oz = (row - (cols - 1) / 2) * 3.2;
       } else {
         const row = Math.floor(idx / cols);
         const col = idx % cols;
@@ -1283,6 +1430,20 @@ export class GameEngine {
         }
       }
       this.notify(`Keuze gemaakt: ${opt.label}`, opt.trouwDelta && opt.trouwDelta < 0 ? 'warn' : 'good');
+      // Handle Anno overseas expedition mid-voyage events
+      if (d.id.startsWith('exp_')) {
+        const expId = d.id.slice(4);
+        const exp = this.players[0]?.expeditions.find((e) => e.id === expId);
+        if (exp) {
+          if (optionId === 'exp_bold') {
+            exp.bonusMult = Number((exp.bonusMult * 1.35).toFixed(2));
+            this.notify(`${exp.name}: +35% extra schatten aan boord!`, 'good');
+          } else {
+            exp.progress = Math.min(96, exp.progress + 22);
+            this.notify(`${exp.name}: snellere koers naar de thuishaven!`, 'info');
+          }
+        }
+      }
       this.onDilemmaChoice?.(d.id, optionId);
     }
     this.activeDilemma = null;
@@ -1294,6 +1455,7 @@ export class GameEngine {
     if (this.paused || this.gameOver || this.activeDilemma) return;
     const dt = Math.min(0.1, rawDt) * this.speedMultiplier;
     this.elapsed += dt;
+    if (this.rallyCooldown > 0) this.rallyCooldown = Math.max(0, this.rallyCooldown - dt);
 
     this.updateAgeUp(dt);
     this.updateBuildings(dt);
@@ -1530,8 +1692,9 @@ export class GameEngine {
       const targetMorale = zone === 'verbond' ? 95 : zone === 'schuld' ? 50 : 75;
       u.morale += (targetMorale - u.morale) * Math.min(1, dt * 0.08);
 
-      // Compute speed with terrain & buffs
+      // Compute speed with terrain, Total War stance & buffs
       let speed = hDef ? hDef.speed : uDef ? uDef.speed : 4.2;
+      speed *= STANCE_MODS[u.stance || 'line'].speedMult;
       if (u.buffSpeedUntil > this.elapsed) speed *= 1.3;
       if (uDef && (uDef.role === 'chariot' || uDef.role === 'cavalry' || uDef.role === 'camel')) {
         speed *= 1 + this.getCouncilPassive(u.owner, 'cavalrySpeed');
@@ -1559,6 +1722,19 @@ export class GameEngine {
         }
       }
 
+      // Total War Morale Routing & Rallying!
+      const routRes = updateUnitRoutingState(u, this.units, (a, b) => this.areEnemies(a, b), dt);
+      if (routRes.routedNow) {
+        this.addFloatingText(u.x, u.z, '🏳 OP DE VLUCHT!', u.owner === 0 ? '#ff9980' : '#90ee90');
+      } else if (routRes.ralliedNow) {
+        this.addFloatingText(u.x, u.z, '🎺 HERPAKT!', '#7be888');
+      }
+      if (u.state === 'rout' && routRes.fleeDir) {
+        const [fx, fz] = routRes.fleeDir;
+        this.moveToward(u, u.x + fx * 12, u.z + fz * 12, speed * 1.18, dt, 0.4);
+        continue;
+      }
+
       // State machine
       if (u.state === 'move' && u.targetX !== undefined && u.targetZ !== undefined) {
         if (u.attackMoveTarget) {
@@ -1566,6 +1742,19 @@ export class GameEngine {
           if (nearEn) {
             u.state = 'attack';
             u.targetEntityId = nearEn.id;
+            continue;
+          }
+          let nearBldg: EntityBuilding | null = null;
+          let bestBD = 11;
+          for (const eb of this.buildings) {
+            if (eb.hp > 0 && this.areEnemies(u.owner, eb.owner)) {
+              const bd = Math.hypot(eb.x - u.x, eb.z - u.z);
+              if (bd < bestBD) { bestBD = bd; nearBldg = eb; }
+            }
+          }
+          if (nearBldg) {
+            u.state = 'attack';
+            u.targetEntityId = nearBldg.id;
             continue;
           }
         }
@@ -1697,9 +1886,14 @@ export class GameEngine {
           const tx = targetUnit ? targetUnit.x : targetBldg!.x;
           const tz = targetUnit ? targetUnit.z : targetBldg!.z;
           const extraR = targetBldg ? BUILDINGS[targetBldg.kind].footprint : 0.8;
-          const range = (hDef ? hDef.range : uDef ? uDef.range : 1.8) + extraR;
+          const baseRange = hDef ? hDef.range : uDef ? uDef.range : 1.8;
+          // Total War High Ground bonus: +2.0 range for ranged units standing higher!
+          const elevBonusRange =
+            baseRange > 3.5 && this.getElevationAt(u.x, u.z) > this.getElevationAt(tx, tz) + 0.45 ? 2.0 : 0;
+          const range = baseRange + elevBonusRange + extraR;
           const dist = Math.hypot(tx - u.x, tz - u.z);
           if (dist > range) {
+            u.chargeRunDist = (u.chargeRunDist || 0) + speed * dt;
             this.moveToward(u, tx, tz, speed, dt, range * 0.9);
           } else if (u.attackTimer <= 0) {
             this.performAttack(u, targetUnit ?? null, targetBldg ?? null);
@@ -1747,19 +1941,54 @@ export class GameEngine {
       if (uDef?.bonusVs && !targetUnit.isHero && uDef.bonusVs.includes(UNITS[targetUnit.defId]?.role)) {
         dmg *= uDef.bonusMultiplier || 1.4;
       }
+      const isRanged = (hDef?.range || uDef?.range || 1.8) > 3.5;
+      const tw = evaluateTotalWarStrike(
+        attacker,
+        targetUnit,
+        uDef,
+        targetUnit.isHero ? null : UNITS[targetUnit.defId],
+        this.getElevationAt(attacker.x, attacker.z),
+        this.getElevationAt(targetUnit.x, targetUnit.z),
+        isRanged,
+        this.elapsed
+      );
+      dmg *= tw.damageMult;
       const armor = tDef ? tDef.armor : 0;
       const finalDmg = Math.max(2, Math.round(dmg - armor * 0.6));
+      const wasAlive = targetUnit.hp > 0;
       targetUnit.hp -= finalDmg;
-      targetUnit.morale = Math.max(10, targetUnit.morale - 2.5);
+      targetUnit.morale = Math.max(4, targetUnit.morale - tw.moraleHit);
+      if (tw.reflectDamage > 0) {
+        attacker.hp -= tw.reflectDamage;
+        attacker.morale = Math.max(4, attacker.morale - 8);
+      }
+
+      // Total War General/Hero Fallen Morale Shock (-22 morale to nearby allies!)
+      if (wasAlive && targetUnit.hp <= 0 && targetUnit.isHero) {
+        for (const ally of this.units) {
+          if (ally.owner === targetUnit.owner && ally.hp > 0 && Math.hypot(ally.x - targetUnit.x, ally.z - targetUnit.z) < 28) {
+            ally.morale = Math.max(5, ally.morale - 22);
+          }
+        }
+        this.notify(
+          targetUnit.owner === 0 ? 'MORALE SHOCK: Uw held is gevallen (−22 Moreel)!' : 'VIJANDELIJKE AANVOERDER GEVALLEN! Hun moreel wankelt!',
+          targetUnit.owner === 0 ? 'danger' : 'good'
+        );
+      }
+
       if (attacker.owner === 0 || targetUnit.owner === 0) {
-        this.addFloatingText(targetUnit.x, targetUnit.z, `-${finalDmg}`, targetUnit.owner === 0 ? '#ff8080' : '#ffe08a');
+        if (tw.calloutText) {
+          this.addFloatingText(targetUnit.x, targetUnit.z, `${tw.calloutText} -${finalDmg}`, tw.calloutColor || '#ffbe4f');
+        } else {
+          this.addFloatingText(targetUnit.x, targetUnit.z, `-${finalDmg}`, targetUnit.owner === 0 ? '#ff8080' : '#ffe08a');
+        }
       }
       if (targetUnit.owner === 0 && this.elapsed - this.lastAttackAlert > 18) {
         this.lastAttackAlert = this.elapsed;
         this.notify('ALARM: Uw troepen worden aangevallen!', 'danger');
         this.onAudioCue?.('alarm');
       }
-      if ((hDef?.range || uDef?.range || 1.8) > 3.5) {
+      if (isRanged) {
         this.projectiles.push({
           id: genId('pr'),
           x1: attacker.x,
@@ -1848,7 +2077,7 @@ export class GameEngine {
     this.passiveAccum += dt;
     this.judgmentCheckAccum += dt;
 
-    if (this.passiveAccum >= 1) {
+    if (this.passiveAccum >= 0.25) {
       const stepSec = this.passiveAccum;
       this.passiveAccum = 0;
 
@@ -1890,6 +2119,33 @@ export class GameEngine {
         const capped = Math.min(8.0, rawTrouwPerMin);
         p.trouwRatePerMin = Number(capped.toFixed(1));
         this.adjustTrouw(p.id, (capped / 60) * stepSec);
+
+        // Anno Economy: Workshops, City Needs, Civic Tax & Overseas Expeditions!
+        tickAnnoEconomySecond(
+          p,
+          this.buildings,
+          stepSec,
+          (_exp, dilemma) => {
+            if (!this.activeDilemma) this.activeDilemma = dilemma;
+          },
+          (exp) => {
+            if (p.id === 0) {
+              const gAmt = Math.round(exp.rewardGold * exp.bonusMult);
+              this.notify(`${exp.name} teruggekeerd in de haven! +${gAmt} Goud & kostbare handelswaar!`, 'good');
+              this.onAudioCue?.('ageup');
+              const harb = this.buildings.find((b) => b.owner === 0 && (b.kind === 'harbor' || b.kind === 'market') && b.completed);
+              if (harb) {
+                this.addFloatingText(harb.x, harb.z, `+${gAmt} Goud (Expeditie!)`, '#ffd45e');
+                this.effects.push({ id: genId('fx'), x: harb.x, z: harb.z, color: 0xffd45e, radius: 10, age: 0, maxAge: 1.5 });
+                if (exp.bonusChariots) {
+                  for (let c = 0; c < exp.bonusChariots; c++) {
+                    this.spawnUnit('chariot', 0, harb.x + (c - 0.5) * 3, harb.z + 4.5);
+                  }
+                }
+              }
+            }
+          }
+        );
 
         // Score calculation
         p.score = Math.round(

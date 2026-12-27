@@ -530,14 +530,14 @@ export const BIBLICAL_SCENARIOS_A: Record<string, BiblicalScenarioSpec> = {
     intro: '1 Koningen 20 — Koning Ben-Hadad van Aram en 32 koningen belegeren Samaria! Verdedig de stadspoort!',
     objectiveText: 'Bescherm 🏰 Samaria tegen het beleg van ⚔ Ben-Hadad van Damascus',
     victoryText: 'SAMARIA ONTZET! De Arameeërs sloegen op de vlucht voor de uitval uit de stadspoort (1 Koningen 20:20).',
-    allyCity: { x: -10, z: 8, name: 'Samaria', hasWalls: true },
+    allyCity: { x: -18, z: 10, name: 'Samaria', hasWalls: true },
     survivalSec: 135,
     enemies: [
       { kind: 'hero', heroId: 'ben_hadad_hero', label: '⚔ Ben-Hadad van Aram', x: 26, z: -18 },
       { kind: 'chariot', x: 22, z: -15, count: 4 },
     ],
     landmarks: [
-      { id: 'samaria_c', x: -10, z: 8, labelNl: '🏰 Vesting Samaria', labelEn: '🏰 Fortress Samaria', tone: 'safe' },
+      { id: 'samaria_c', x: -18, z: 10, labelNl: '🏰 Vesting Samaria', labelEn: '🏰 Fortress Samaria', tone: 'safe' },
     ],
     raidUnitId: 'chariot',
   },

@@ -108,6 +108,9 @@ export type BuildingKind =
   | 'tower'
   | 'fort'
   | 'wonder'
+  | 'harbor'
+  | 'workshop'
+  | 'warehouse'
   | 'siloam_tunnel'
   | 'lachish_ramp';
 
@@ -258,12 +261,15 @@ export type MissionTemplateId =
   | 'build_under_fire'
   | 'diplomacy';
 
+export type MissionPlaystyle = 'aoe' | 'total_war' | 'anno' | 'hybrid';
+
 export interface MissionDefinition {
   id: string;
   campaignId: number;
   missionNumber: number;
   title: string;
   template: MissionTemplateId;
+  playstyle?: MissionPlaystyle;
   scripture: string;
   faction: FactionId;
   enemyFaction: FactionId;
@@ -311,7 +317,50 @@ export interface WaterPoint {
   droughtTimer: number;
 }
 
-export type FormationType = 'line' | 'wedge' | 'box';
+export type FormationType = 'line' | 'shield_wall' | 'wedge' | 'skirmish' | 'box';
+
+export interface RefinedGoods {
+  bread: number;
+  cedar: number;
+  masonry: number;
+  ophirGold: number;
+}
+
+export type ExpeditionDestId = 'ophir' | 'tyre' | 'tarshish' | 'sheba';
+
+export interface OverseasExpedition {
+  id: string;
+  destId: ExpeditionDestId;
+  name: string;
+  progress: number; // 0..100
+  durationSec: number;
+  eventTriggered: boolean;
+  bonusMult: number;
+  rewardGold: number;
+  rewardFood?: number;
+  rewardWood?: number;
+  rewardMetal?: number;
+  rewardGoods: Partial<RefinedGoods>;
+  bonusChariots?: number;
+}
+
+export interface CityNeedsState {
+  waterFoodPct: number;
+  craftMarketPct: number;
+  luxuryFaithPct: number;
+  prosperityTier: 1 | 2 | 3;
+  taxGoldPerMin: number;
+}
+
+export interface BalanceOfPower {
+  playerPower: number;
+  enemyPower: number;
+  playerShare: number; // 0..1
+  playerRouting: number;
+  enemyRouting: number;
+  enemyTotal: number;
+  enemyRoutRatio: number;
+}
 
 export interface FloatingTextEvent {
   id: string;
@@ -346,7 +395,7 @@ export interface EntityUnit {
   morale: number; // 0..100
   thirstTimer: number; // seconds outside water in desert
   hasWater: boolean;
-  state: 'idle' | 'move' | 'gather' | 'return' | 'build' | 'attack' | 'pack_move' | 'guard';
+  state: 'idle' | 'move' | 'gather' | 'return' | 'build' | 'attack' | 'pack_move' | 'guard' | 'rout';
   targetX?: number;
   targetZ?: number;
   targetEntityId?: string;
@@ -357,6 +406,10 @@ export interface EntityUnit {
   isHero?: boolean;
   heroId?: string;
   customLabel?: string;
+  stance?: FormationType;
+  chargeRunDist?: number;
+  chargeBonusUntil?: number;
+  routTimer?: number;
   smallCooldown: number;
   largeCooldown: number;
   packedBuildingKind?: BuildingKind;
@@ -438,6 +491,10 @@ export interface PlayerState {
   righteousGovernance: boolean;
   foodStorageCap: number;
   score: number;
+  refinedGoods: RefinedGoods;
+  expeditions: OverseasExpedition[];
+  completedExpeditions: Record<ExpeditionDestId, number>;
+  cityNeeds: CityNeedsState;
 }
 
 export interface MissionObjective {
