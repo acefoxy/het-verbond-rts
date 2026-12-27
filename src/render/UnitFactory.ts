@@ -600,12 +600,30 @@ function buildDetailedUnitUncached(u: EntityUnit, factionId: FactionId, hasIron:
     const bodyGroup = new THREE.Group();
     bodyGroup.name = 'bodyAnim';
     const isWorker = uDef?.role === 'worker';
+    const isAngel = hDef?.id === 'engel_bode';
+    const isPatriarch = hDef?.category === 'aartsvader';
     const isProphet = hDef?.category === 'profeet' || uDef?.role === 'priest';
-    const isElder = hDef?.category === 'aartsvader' || hDef?.id === 'mozes' || isProphet;
+    const isElder = isPatriarch || hDef?.id === 'mozes' || isProphet;
 
-    // Pick 1 of 4 rich woven Near-Eastern villager dye palettes so villagers look like a living clan!
+    // Pick authentic woven Near-Eastern robes for villagers, patriarchs (Abraham/Lot/Isaac/Jacob) & radiant angelic garments!
     const villagerRobeMat = mats.villagerRobes[variant % mats.villagerRobes.length];
-    const robeMat = isWorker ? villagerRobeMat : isProphet ? mats.linenTunic : armorMat;
+    const angelRobeMat = isAngel ? getSharedUnitStdMat(0xfff7e2, 0.35, 0.15) : null;
+    if (angelRobeMat) {
+      angelRobeMat.emissive = new THREE.Color(0xffdfa0);
+      angelRobeMat.emissiveIntensity = 0.42;
+    }
+    const patriarchRobeMat = isPatriarch
+      ? getSharedUnitStdMat(hDef?.id === 'lot' ? 0x6e472b : hDef?.id === 'jozef' ? 0x2d5588 : 0x7c5c3a, 0.78)
+      : null;
+    const robeMat = isAngel && angelRobeMat
+      ? angelRobeMat
+      : isPatriarch && patriarchRobeMat
+      ? patriarchRobeMat
+      : isWorker
+      ? villagerRobeMat
+      : isProphet
+      ? mats.linenTunic
+      : armorMat;
 
     // 1. Articulated Legs + Sandals / Boots peeking cleanly below the draped robe
     for (const [sx, name] of [[-0.13, 'legL'], [0.13, 'legR']] as const) {
@@ -615,7 +633,7 @@ function buildDetailedUnitUncached(u: EntityUnit, factionId: FactionId, hasIron:
 
       const calf = new THREE.Mesh(
         new THREE.CylinderGeometry(0.08 * scale, 0.068 * scale, 0.4 * scale, 8),
-        isWorker || isProphet ? skinMat : armorMat
+        isWorker || isProphet || isPatriarch || isAngel ? skinMat : armorMat
       );
       calf.position.y = -0.22 * scale;
       legGrp.add(calf);

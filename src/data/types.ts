@@ -356,6 +356,7 @@ export interface EntityUnit {
   attackTimer: number;
   isHero?: boolean;
   heroId?: string;
+  customLabel?: string;
   smallCooldown: number;
   largeCooldown: number;
   packedBuildingKind?: BuildingKind;

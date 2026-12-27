@@ -1,6 +1,8 @@
 import { FACTIONS } from '../data/factions';
 import { MissionDefinition } from '../data/types';
 import { GameEngine, genId } from '../engine/GameEngine';
+import { trySetupBiblicalScenario } from './BiblicalScenarios';
+import { trySetupPatriarchMission } from './PatriarchMissions';
 
 function getDiffFactors(engine: GameEngine) {
   const d = engine.config.difficulty;
@@ -31,6 +33,10 @@ export function setupCampaignMission(engine: GameEngine, mission: MissionDefinit
     setupSchelfzeeMission(engine, mission);
   } else if (mission.flagshipKey === 'babel_val') {
     setupBabelValMission(engine, mission);
+  } else if (trySetupPatriarchMission(engine, mission)) {
+    // Handled by authentic Campaign 1 Patriarch mission setpieces!
+  } else if (trySetupBiblicalScenario(engine, mission)) {
+    // Handled by declarative authentic Biblical scenarios (Campaigns 2–12)!
   } else {
     setupTemplateMission(engine, mission);
   }
@@ -1050,10 +1056,19 @@ function setupTemplateMission(engine: GameEngine, mission: MissionDefinition): v
   } else if (mission.template === 'escort') {
     engine.missionData.goalX = 28;
     engine.missionData.goalZ = -22;
+    // Spawn a real escort convoy caravan + clear landmarks so escort missions feel authentic!
+    const escCar = engine.spawnUnit('caravan', 0, -28, 20);
+    escCar.customLabel = '🐫 Escortekaravaan';
+    engine.missionData.landmarks = [
+      { id: 'lm_goal', x: 28, z: -22, labelNl: `⚑ Bestemming (${mission.title})`, labelEn: `⚑ Destination (${mission.title})`, tone: 'safe' },
+    ];
     engine.objectives = [
       { id: 't_esc', text: `Breng uw held veilig naar het gouden ⚑ Doelgebied in het noordoosten`, completed: false },
     ];
   } else {
+    engine.missionData.landmarks = [
+      { id: 'lm_enemy', x: 34, z: -24, labelNl: `⚔ Kamp van ${FACTIONS[mission.enemyFaction].shortName}`, labelEn: `⚔ Camp of ${FACTIONS[mission.enemyFaction].shortName}`, tone: 'danger' },
+    ];
     engine.objectives = [
       { id: 't_att', text: `Versla het vijandelijke kamp van ${FACTIONS[mission.enemyFaction].shortName}`, completed: false },
     ];

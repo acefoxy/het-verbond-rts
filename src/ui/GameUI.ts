@@ -865,20 +865,23 @@ export class GameUI {
     this.drawMinimap(engine, fog);
     if (projectFn) {
       this.renderFloatingTexts(engine, projectFn);
-      this.renderBuildAndGoalBadges(engine, projectFn);
+      this.renderBuildAndGoalBadges(engine, projectFn, fog);
     }
     this.renderModals(engine);
   }
 
   private renderBuildAndGoalBadges(
     engine: GameEngine,
-    projectFn: (x: number, z: number) => { x: number; y: number }
+    projectFn: (x: number, z: number) => { x: number; y: number },
+    fog?: FogOfWar
   ): void {
     const layer = document.getElementById('worldBadgesLayer');
     if (!layer) return;
     const lang = getLang();
     const viewEl = document.getElementById('worldViewport');
     const maxY = viewEl ? viewEl.getBoundingClientRect().bottom - 24 : window.innerHeight - 170;
+    const minX = 215; // keep clear of left Resources/Objectives HUD column
+    const maxX = window.innerWidth - 265; // keep clear of right Decrees HUD column
 
     const activeIds = new Set<string>();
 
@@ -926,23 +929,112 @@ export class GameUI {
       }
     }
 
-    // 2. Destination Goal Flag Badge for Escort Missions (e.g., Abraham -> Shechem!)
-    if (typeof engine.missionData.goalX === 'number' && typeof engine.missionData.goalZ === 'number') {
-      const sc = projectFn(engine.missionData.goalX, engine.missionData.goalZ);
+    // 2. Destination Goal Flag Badge + Clickable Off-Screen Compass Indicator (so Zoar / Dan / Salem are ALWAYS easy to find!)
+    const compassX = typeof engine.missionData.goalX === 'number'
+      ? engine.missionData.goalX
+      : typeof engine.missionData.compassX === 'number'
+      ? engine.missionData.compassX
+      : null;
+    const compassZ = typeof engine.missionData.goalZ === 'number'
+      ? engine.missionData.goalZ
+      : typeof engine.missionData.compassZ === 'number'
+      ? engine.missionData.compassZ
+      : null;
+
+    if (compassX !== null && compassZ !== null) {
+      const sc = projectFn(compassX, compassZ);
       const gid = 'goal_dest_badge';
       activeIds.add(gid);
-      let el = document.getElementById(gid);
+      let el = document.getElementById(gid) as HTMLButtonElement | null;
       if (!el) {
-        el = document.createElement('div');
+        el = document.createElement('button');
         el.id = gid;
         el.className = 'goal-dest-badge';
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const gx = typeof engine.missionData.goalX === 'number' ? engine.missionData.goalX : engine.missionData.compassX;
+          const gz = typeof engine.missionData.goalZ === 'number' ? engine.missionData.goalZ : engine.missionData.compassZ;
+          if (typeof gx === 'number' && typeof gz === 'number') this.cb.onMinimapClick(gx, gz);
+        });
         layer.appendChild(el);
       }
-      const visible = sc.x > 20 && sc.x < window.innerWidth - 20 && sc.y > 58 && sc.y < maxY;
+      const inView = sc.x > minX && sc.x < maxX && sc.y > 68 && sc.y < maxY;
+      const gLbl = lang === 'en'
+        ? (engine.missionData.goalLabelEn || '⚑ Destination')
+        : (engine.missionData.goalLabelNl || '⚑ Doelgebied');
+      el.style.display = 'block';
+      if (inView) {
+        el.className = 'goal-dest-badge';
+        el.style.left = `${sc.x.toFixed(0)}px`;
+        el.style.top = `${(sc.y - 26).toFixed(0)}px`;
+        if (el.textContent !== gLbl) el.textContent = gLbl;
+      } else {
+        // Clamp smoothly to the edge of the playable viewport with a directional arrow!
+        const cx = Math.max(minX + 60, Math.min(maxX - 60, sc.x));
+        const cy = Math.max(76, Math.min(maxY - 22, sc.y));
+        const ang = Math.atan2(sc.y - window.innerHeight * 0.45, sc.x - window.innerWidth * 0.5);
+        const arrow = ang > -Math.PI * 0.75 && ang <= -Math.PI * 0.25 ? '⬆'
+          : ang > -Math.PI * 0.25 && ang <= Math.PI * 0.25 ? '➡'
+          : ang > Math.PI * 0.25 && ang <= Math.PI * 0.75 ? '⬇' : '⬅';
+        el.className = 'goal-dest-badge offscreen-compass';
+        el.style.left = `${cx.toFixed(0)}px`;
+        el.style.top = `${cy.toFixed(0)}px`;
+        const cTxt = `${arrow} ${gLbl}`;
+        if (el.textContent !== cTxt) el.textContent = cTxt;
+      }
+    }
+
+    // 3. Historical 3D Landmark Badges (Sodom, Zoar, Mamre, Kedorlaomer's Camp, Salem, Shechem, Wells!)
+    const landmarks = engine.missionData?.landmarks as { id: string; x: number; z: number; labelNl: string; labelEn: string; tone?: string }[] | undefined;
+    if (landmarks) {
+      for (const lm of landmarks) {
+        const lid = `lm_${lm.id}`;
+        activeIds.add(lid);
+        const sc = projectFn(lm.x, lm.z);
+        const visible = sc.x > minX && sc.x < maxX && sc.y > 68 && sc.y < maxY;
+        let el = document.getElementById(lid);
+        if (!el) {
+          el = document.createElement('div');
+          el.id = lid;
+          el.className = `landmark-badge tone-${lm.tone || 'gold'}`;
+          layer.appendChild(el);
+        }
+        el.style.display = visible ? 'block' : 'none';
+        if (visible) {
+          el.style.left = `${sc.x.toFixed(0)}px`;
+          el.style.top = `${(sc.y - 54).toFixed(0)}px`;
+          const txt = lang === 'en' ? lm.labelEn : lm.labelNl;
+          if (el.textContent !== txt) el.textContent = txt;
+        }
+      }
+    }
+
+    // 4. 3D Character Nametags for Heroes & Named Story Figures (Lot, Abraham, Angels, Melchizedek, Kedorlaomer!)
+    for (const u of engine.units) {
+      if (u.hp <= 0 || u.garrisonedInId) continue;
+      if (!u.isHero && !u.customLabel) continue;
+      if (fog && engine.areEnemies(0, u.owner) && !fog.isVisible(u.x, u.z)) continue;
+      const sc = projectFn(u.x, u.z);
+      const visible = sc.x > minX && sc.x < maxX && sc.y > 68 && sc.y < maxY;
+      const uid = `cn_${u.id}`;
+      activeIds.add(uid);
+      let el = document.getElementById(uid);
+      const roleClass = u.owner === 0 ? 'ally' : u.owner === 2 ? 'special' : 'enemy';
+      if (!el) {
+        el = document.createElement('div');
+        el.id = uid;
+        layer.appendChild(el);
+      }
+      const cls = `char-nametag ${roleClass}`;
+      if (el.className !== cls) el.className = cls;
       el.style.display = visible ? 'block' : 'none';
-      el.style.left = `${sc.x.toFixed(0)}px`;
-      el.style.top = `${(sc.y - 26).toFixed(0)}px`;
-      el.textContent = lang === 'en' ? '⚑ Destination' : '⚑ Doelgebied';
+      if (visible) {
+        el.style.left = `${sc.x.toFixed(0)}px`;
+        el.style.top = `${(sc.y - 34).toFixed(0)}px`;
+        const hDef = u.heroId ? HEROES[u.heroId] : null;
+        const txt = u.customLabel || (hDef ? `👑 ${hDef.name}` : '');
+        if (el.textContent !== txt) el.textContent = txt;
+      }
     }
 
     // Remove stale badges once completed or destroyed

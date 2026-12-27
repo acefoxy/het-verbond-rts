@@ -803,3 +803,86 @@ button.danger {
 .wm-pin:hover polygon {
   filter: brightness(1.22);
 }
+
+/* 3D Character Nametags & Historical Landmark Badges */
+.char-nametag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.25px;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  z-index: 4;
+}
+.char-nametag.ally {
+  background: rgba(24, 38, 60, 0.86);
+  border: 1px solid #d9b563;
+  color: #fceec7;
+}
+.char-nametag.special {
+  background: rgba(58, 42, 12, 0.92);
+  border: 1.5px solid #ffd45e;
+  color: #fff3c4;
+  box-shadow: 0 0 12px rgba(255, 208, 70, 0.45);
+}
+.char-nametag.enemy {
+  background: rgba(68, 18, 16, 0.88);
+  border: 1px solid #e0665e;
+  color: #ffd8d4;
+}
+
+.landmark-badge {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  padding: 3px 9px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.65);
+  z-index: 3;
+}
+.landmark-badge.tone-danger {
+  background: rgba(88, 22, 12, 0.92);
+  border: 1.5px solid #ff7b3b;
+  color: #ffe3cc;
+}
+.landmark-badge.tone-safe {
+  background: rgba(18, 56, 36, 0.92);
+  border: 1.5px solid #6be09a;
+  color: #dcffe8;
+}
+.landmark-badge.tone-sacred {
+  background: rgba(46, 34, 16, 0.92);
+  border: 1.5px solid #e8c468;
+  color: #fff2cc;
+}
+.landmark-badge.tone-gold {
+  background: rgba(34, 26, 16, 0.88);
+  border: 1px solid #bfa054;
+  color: #f3e4be;
+}
+.goal-dest-badge {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.goal-dest-badge.offscreen-compass {
+  background: linear-gradient(180deg, rgba(64, 46, 16, 0.96), rgba(32, 22, 8, 0.96));
+  border: 1.5px solid #ffd45e;
+  color: #fff3c4;
+  box-shadow: 0 0 14px rgba(255, 206, 70, 0.5);
+  font-size: 12px;
+  padding: 5px 11px;
+  z-index: 6;
+}
+.goal-dest-badge.offscreen-compass:hover {
+  transform: translate(-50%, -100%) scale(1.06);
+}

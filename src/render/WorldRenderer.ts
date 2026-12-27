@@ -148,6 +148,12 @@ export class WorldRenderer {
   }
 
   public focusOnPlayerBase(): void {
+    const fx = this.engine.missionData?.initialFocusX;
+    const fz = this.engine.missionData?.initialFocusZ;
+    if (typeof fx === 'number' && typeof fz === 'number') {
+      this.cameraTarget.set(fx, 0, fz);
+      return;
+    }
     const b = this.engine.buildings.find((x) => x.owner === 0) || this.engine.units.find((x) => x.owner === 0);
     if (b) this.cameraTarget.set(b.x, 0, b.z);
     else this.cameraTarget.set(0, 0, 0);
@@ -255,6 +261,15 @@ export class WorldRenderer {
     this.syncBuildings(dt);
     this.syncUnits();
     this.syncProjectilesAndEffects();
+    // Drain mission-triggered fire & brimstone explosions (e.g. Judgment of Sodom!)
+    const bursts = this.engine.missionData?.fireBursts as { x: number; z: number; scale: number }[] | undefined;
+    if (bursts && bursts.length > 0) {
+      while (bursts.length > 0) {
+        const fb = bursts.pop()!;
+        const fy = this.engine.getElevationAt(fb.x, fb.z);
+        this.fireSmoke.spawnExplosion(fb.x, fy + 0.6, fb.z, fb.scale || 1.3);
+      }
+    }
     this.fireSmoke.update(dt);
     this.updateWorkParticles(dt);
     this.updateWeather(dt);

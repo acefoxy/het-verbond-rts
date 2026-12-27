@@ -192,8 +192,10 @@ export class GameEngine {
     if (ownerA === ownerB) return false;
     const pA = this.players[ownerA];
     const pB = this.players[ownerB];
-    if (!pA || !pB) return ownerA !== ownerB;
-    return pA.team !== pB.team;
+    if (pA && pB) return pA.team !== pB.team;
+    // Owner 2 without a dedicated player slot = friendly/neutral mission NPCs (prisoners, angels, Melchizedek)
+    if (ownerA === 2 || ownerB === 2) return false;
+    return ownerA !== ownerB;
   }
 
   public addFloatingText(x: number, z: number, text: string, color = '#f0e2c0'): void {
