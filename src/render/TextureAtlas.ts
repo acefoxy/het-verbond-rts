@@ -16,6 +16,11 @@ export interface PBRMaterialSet {
   goldOre: THREE.MeshStandardMaterial;
   wheatField: THREE.MeshStandardMaterial;
   courtyard: THREE.MeshStandardMaterial;
+  scaleArmorBronze: THREE.MeshStandardMaterial;
+  scaleArmorIron: THREE.MeshStandardMaterial;
+  linenTunic: THREE.MeshStandardMaterial;
+  leather: THREE.MeshStandardMaterial;
+  shieldEmblem: THREE.CanvasTexture;
   terrainGrassTex: THREE.CanvasTexture;
   terrainSandTex: THREE.CanvasTexture;
   terrainRockTex: THREE.CanvasTexture;
@@ -311,6 +316,88 @@ function genFoliageTexture(baseHex: string, highlightHex: string): THREE.CanvasT
   return toRepeatTex(c, 1, 1, true);
 }
 
+function genScaleArmor(baseHex: string, edgeHex: string): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const size = 128;
+  const [c, ctx] = createCanvas(size);
+  const [bc, bctx] = createCanvas(size);
+  ctx.fillStyle = edgeHex;
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#404040';
+  bctx.fillRect(0, 0, size, size);
+  const rows = 8;
+  const cols = 8;
+  const rw = size / cols;
+  const rh = size / rows;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * (rw * 0.5);
+    for (let col = -1; col <= cols; col++) {
+      const x = col * rw + off;
+      const y = r * rh;
+      ctx.fillStyle = baseHex;
+      ctx.beginPath();
+      ctx.arc(x + rw / 2, y + rh * 0.4, rw * 0.48, 0, Math.PI, false);
+      ctx.fill();
+      ctx.strokeStyle = edgeHex;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      bctx.fillStyle = '#d8d8d8';
+      bctx.beginPath();
+      bctx.arc(x + rw / 2, y + rh * 0.4, rw * 0.44, 0, Math.PI, false);
+      bctx.fill();
+    }
+  }
+  return { map: toRepeatTex(c, 2, 2, true), bump: toRepeatTex(bc, 2, 2, false) };
+}
+
+function genLinenTunic(): THREE.CanvasTexture {
+  const size = 128;
+  const [c, ctx] = createCanvas(size);
+  ctx.fillStyle = '#e8d9b8';
+  ctx.fillRect(0, 0, size, size);
+  // Subtle pleated folds & woven hem
+  for (let x = 0; x < size; x += 8) {
+    ctx.fillStyle = x % 16 === 0 ? 'rgba(130,104,68,0.16)' : 'rgba(255,250,235,0.16)';
+    ctx.fillRect(x, 0, 4, size);
+  }
+  ctx.fillStyle = '#9c3a2b';
+  ctx.fillRect(0, size - 16, size, 6);
+  ctx.fillStyle = '#d4b36a';
+  ctx.fillRect(0, size - 10, size, 4);
+  return toRepeatTex(c, 1, 1, true);
+}
+
+function genShieldEmblem(): THREE.CanvasTexture {
+  const size = 128;
+  const [c, ctx] = createCanvas(size);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+  // Concentric metallic rim
+  ctx.strokeStyle = '#d4b36a';
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.arc(64, 64, 56, 0, Math.PI * 2);
+  ctx.stroke();
+  // Radiant Ancient Near-Eastern sun/star emblem
+  ctx.fillStyle = '#e8c468';
+  for (let i = 0; i < 8; i++) {
+    ctx.save();
+    ctx.translate(64, 64);
+    ctx.rotate((i * Math.PI) / 4);
+    ctx.beginPath();
+    ctx.moveTo(0, -42);
+    ctx.lineTo(7, -14);
+    ctx.lineTo(-7, -14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#c89b3c';
+  ctx.beginPath();
+  ctx.arc(64, 64, 15, 0, Math.PI * 2);
+  ctx.fill();
+  return toRepeatTex(c, 1, 1, true);
+}
+
 let _cached: PBRMaterialSet | null = null;
 
 export function getPBRMaterials(): PBRMaterialSet {
@@ -323,6 +410,8 @@ export function getPBRMaterials(): PBRMaterialSet {
   const tent = genTentCloth();
   const rock = genStoneMasonry('#7c848c', '#454a50', 55);
   const court = genStoneMasonry('#c6b490', '#7e6d50', 89);
+  const bronzeScale = genScaleArmor('#c99242', '#6b491c');
+  const ironScale = genScaleArmor('#96a2ad', '#424b54');
 
   _cached = {
     limestone: new THREE.MeshStandardMaterial({ map: lime.map, bumpMap: lime.bump, bumpScale: 0.14, roughness: 0.82, metalness: 0.04 }),
@@ -340,6 +429,11 @@ export function getPBRMaterials(): PBRMaterialSet {
     goldOre: new THREE.MeshStandardMaterial({ map: rock.map, bumpMap: rock.bump, bumpScale: 0.18, color: 0xe6be48, roughness: 0.35, metalness: 0.7 }),
     wheatField: new THREE.MeshStandardMaterial({ map: genWheatField(), roughness: 0.9 }),
     courtyard: new THREE.MeshStandardMaterial({ map: court.map, bumpMap: court.bump, bumpScale: 0.08, roughness: 0.88 }),
+    scaleArmorBronze: new THREE.MeshStandardMaterial({ map: bronzeScale.map, bumpMap: bronzeScale.bump, bumpScale: 0.14, roughness: 0.36, metalness: 0.72 }),
+    scaleArmorIron: new THREE.MeshStandardMaterial({ map: ironScale.map, bumpMap: ironScale.bump, bumpScale: 0.14, roughness: 0.34, metalness: 0.78 }),
+    linenTunic: new THREE.MeshStandardMaterial({ map: genLinenTunic(), roughness: 0.86 }),
+    leather: new THREE.MeshStandardMaterial({ color: 0x4d311c, roughness: 0.85, metalness: 0.05 }),
+    shieldEmblem: genShieldEmblem(),
     terrainGrassTex: genTerrainTexture('grass'),
     terrainSandTex: genTerrainTexture('sand'),
     terrainRockTex: genTerrainTexture('rock'),
