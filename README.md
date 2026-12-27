@@ -1,24 +1,27 @@
-# Het Verbond — 3D RTS van Abraham tot Nehemia
+# The Covenant (*Het Verbond*) — 3D Historical RTS
 
-Een volledige 3D real-time strategy game (Three.js + TypeScript + Vite) in de visuele taal van *Age of Empires III & IV*, waarin 1.600 jaar uit het Oude Testament speelbaar wordt — van de tenten van Abraham tot de herbouwde muren van Jeruzalem onder Nehemia.
+**Play live in your browser (no install required):**  
+👉 **https://acefoxy.github.io/het-verbond-rts/**
 
-## Belangrijkste kenmerken
+A full 3D real-time strategy game built with **Three.js + TypeScript + Vite**, inspired by *Age of Empires III & IV*, spanning 1,600 years of Old Testament history — from the tents of Abraham to the rebuilt walls of Jerusalem under Nehemiah. Supports **English (default)** and **Nederlands** via the built-in `EN / NL` switcher.
 
-- **5 Tijdperken (I–V):** De Aartsvaders, Uittocht & Richteren, Het Verenigd Koninkrijk, Verdeeld Rijk & Assyrië, Ballingschap & Terugkeer — met zichtbare architectuur-evolutie.
-- **9 Asymmetrische Beschavingen:** Hebreeën/Juda, Noordrijk Israël, Egypte, Kanaän/Filistea, Midian/Amalek, Aram-Damascus, Neo-Assyrië, Neo-Babylonië en Perzië — elk met unieke eenheid, technologie, wonder, architectuurstijl en eigen AI-persoonlijkheid.
-- **9 Campagnes (71 missies) + 3 uitgewerkte voorbeeldmissies:**
-  - *Jozef in Egypte: de zeven magere jaren* (voorraadsteden, hofdruk, hongersnood & Gosen)
-  - *Hizkia vs. Sanherib: Jeruzalem 701* (Siloam-tunnel, Rabsake-propaganda, Jesaja & de Nacht van Verlossing)
-  - *Nehemia: troffel en zwaard* (52 dagen, 8 muursegmenten, puin, nachtraids & Ono-valstrik)
-- **Skirmish Lobby (1v1 & 2v2):** 4 tijdperkvensters (Venster A, B, C, Volle Ladder), 8 kaarttypes en 4 moeilijkheidsgraden (**Vredig**, **Verhaal**, **Normaal**, **Moeilijk**).
-- **Eén Verbond-spoor (Trouw/Gunst):** Verdien Trouw via altaren, Tabernakel, Tempel, profeten en de **Ark van het Verbond**; geef het uit aan heldenvaardigheden en Raad-decreten — of kies verleidelijke **Afgoderij / Buitenlands Verbond** met risico op oordeel-events.
-- **Volledige RTS-besturing & 3D Game Feel:** Fog of War, werkanimaties met bijl/pikhouweel/hamer & vonken, zwevende `+Hout`/`-HP` cijfers, rook/vuur op beschadigde gebouwen, weereffecten, formaties, Control Groups (`Ctrl+1..9`), Attack-Move (`A`), Rally Points, Garrisoning, automatische handelskaravanen, dynamische muziek per tijdperk en Opslaan/Laden.
+## Key Features
+
+- **5 Historical Ages (I–V):** The Patriarchs, Exodus & Judges, The United Kingdom, Divided Kingdom & Assyria, and Exile & Return — with visible architectural evolution.
+- **9 Asymmetric Civilizations:** Hebrews/Judah, Northern Kingdom of Israel, Egypt, Canaan/Philistia, Midian/Amalek, Aram-Damascus, Neo-Assyria, Neo-Babylonia, and Persia — each with unique units, techs, wonders, architectural palettes, and AI personalities.
+- **9 Campaigns (71 Missions) + 3 Hand-Crafted Flagship Missions:**
+  - *Joseph in Egypt: Seven Lean Years* (store-cities, court pressure, famine & Goshen)
+  - *Hezekiah vs. Sennacherib: Jerusalem 701* (Siloam Tunnel, Rabshakeh propaganda, Isaiah & the Night of Deliverance)
+  - *Nehemiah: Trowel and Sword* (52-day timer, 8 wall segments, rubble scavenging, night raids & Ono trap)
+- **Skirmish Lobby (1v1 & 2v2):** 4 Era Windows (Window A, B, C, Full Ladder), 8 Map Types, and 4 Difficulty Levels (**Peaceful — 5 min truce**, **Story**, **Normal**, **Hard**).
+- **The Covenant Track (Faith / Favor):** Earn Faith via Altars, Tabernacle, Temple, prophets, and the 3D **Ark of the Covenant**; spend it on Hero powers and Council Decrees — or risk **Idolatry / Foreign Alliance** for an instant spike with Judgment risk.
+- **Full RTS Controls & 3D Game Feel:** Fog of War, worker chopping/mining/building animations with tools & sparks, floating `+Wood`/`-HP` popups, building smoke/fire, weather effects, formations, Control Groups (`Ctrl+1..9`), Attack-Move (`A`), Rally Points, Garrisoning, Trade Caravans, procedural era music, and Save/Load.
 
 ---
 
-## Lokaal starten
+## Run Locally
 
-Vereisten: **Node.js 18+** (inclusief `npm`).
+Requires **Node.js 18+**.
 
 ```bash
 git clone https://github.com/acefoxy/het-verbond-rts.git
@@ -27,51 +30,24 @@ npm install
 npm run dev
 ```
 
-Open daarna **`http://localhost:5173`** in je browser (Chrome, Firefox, Edge of Safari).
-
-### Productie-build maken
-
-```bash
-npm run build
-npm run preview
-```
+Open **`http://localhost:5173`** in your browser.
 
 ---
 
-## Besturing in-game
+## Controls
 
-| Actie | Besturing |
+| Action | Control |
 |---|---|
-| Selecteren | Linkermuisknop klikken of slepen |
-| Alle eenheden van zelfde type selecteren | Dubbelklik op een eenheid |
-| Bewegen / Verzamelen / Bouwen / Aanvallen | Rechtermuisknop op doel |
-| Inkwartieren (Garrison) | Selecteer troepen → rechtsklik op eigen Toren, Fort of Stadscentrum |
-| Rally Point instellen | Selecteer Kazerne/Stadscentrum → rechtsklik op de grond |
-| Attack-Move | Druk op `A` + linkermuisknop op doelgebied |
-| Legergroepen (Control Groups) | `Ctrl+1..9` opslaan · `1..9` selecteren · dubbeltik = camera focussen |
-| Camera bewegen / draaien / zoomen | `WASD` of pijltjes · `Q`/`E` 90° draaien · muiswiel zoomen |
-| Alle vrije dorpelingen aan het werk | Klik op **Auto-Werk** links in de HUD |
+| Select units / buildings | Left-click or drag box |
+| Select all units of same type | Double-click a unit |
+| Move / Gather / Build / Attack | Right-click target |
+| Garrison troops | Select units → Right-click friendly Tower, Fort, or Town Center |
+| Set Rally Point | Select Barracks / Town Center → Right-click ground |
+| Attack-Move | Press `A` + Left-click target area |
+| Control Groups | `Ctrl+1..9` save · `1..9` recall · double-tap to center camera |
+| Camera | `WASD` or Arrows · `Q`/`E` 90° rotate · Mouse wheel zoom |
+| Send all idle workers to work | Click **Auto-Work** on the left HUD |
+| Switch Language (`EN / NL`) | Click the **EN / NL** button in the Main Menu or top HUD |
 
----
-
-## Uploaden naar GitHub & gratis live delen (GitHub Pages)
-
-1. Maak een nieuwe lege repository aan op [github.com/new](https://github.com/new) (bijv. `het-verbond-rts`).
-2. Push dit project vanuit de map `het-verbond-rts`:
-
-```bash
-cd het-verbond-rts
-git init
-git add .
-git commit -m "Initial release: Het Verbond 3D RTS"
-git branch -M main
-git remote add origin https://github.com/acefoxy/het-verbond-rts.git
-git push -u origin main
-```
-
-3. **Optioneel — direct speelbaar in de browser delen via GitHub Pages:**
-   - Ga op GitHub naar **Settings → Pages → Build and deployment → Source** en kies **GitHub Actions**.
-   - De meegeleverde workflow (`.github/workflows/deploy.yml`) bouwt en publiceert de game automatisch naar `https://acefoxy.github.io/het-verbond-rts/`.
-
-## Licentie & Assets
-- Alle meegeleverde 3D `.glb`-modellen in `public/models/` zijn **CC0 (Public Domain)**.
+## License & Assets
+All bundled 3D `.glb` models in `public/models/` are **CC0 (Public Domain)**.

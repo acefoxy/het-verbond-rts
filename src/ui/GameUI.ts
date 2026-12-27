@@ -17,6 +17,7 @@ import {
 } from '../data/types';
 import { GameEngine, getTrouwZone } from '../engine/GameEngine';
 import { loadCampaignProgress, loadGameSnapshot, SavedGameSnapshot, saveGameSnapshot } from '../engine/SaveManager';
+import { getLang, setLang, t, tAgeName, tFactionName, tFlagship, tMapName, tMeterName, toggleLang, tWindowName } from '../i18n';
 import { FogOfWar } from '../render/FogOfWar';
 import { HomeCityScene } from '../render/HomeCityScene';
 import { getPortraitSvg, RES_ICONS } from './icons';
@@ -63,63 +64,68 @@ export class GameUI {
   }
 
   public showMainMenu(): void {
+    setLang(getLang());
     this.disposeHomeCity();
+    const lang = getLang();
     this.root.innerHTML = `
       <div class="menu-screen">
         <div class="menu-bg-3d" id="homeCityCanvas"></div>
         <div class="menu-sidebar">
-          <div class="menu-title">
-            <h1>HET VERBOND</h1>
-            <p>3D RTS van Abraham tot Nehemia · AoE III/IV Stijl</p>
+          <div class="menu-title" style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div>
+              <h1>${t('gameTitle')}</h1>
+              <p>${t('gameSubtitle')}</p>
+            </div>
+            <button id="btnLangMenu" class="primary" style="padding:5px 9px; font-size:12px; flex-shrink:0" title="Switch language / Wissel taal">${lang === 'en' ? '🇬🇧 EN → NL' : '🇳🇱 NL → EN'}</button>
           </div>
           <div class="menu-nav">
-            <button id="tab_flagship" class="${this.menuTab === 'flagship' ? 'active' : ''}">3 Voorbeeldmissies</button>
-            <button id="tab_campaigns" class="${this.menuTab === 'campaigns' ? 'active' : ''}">9 Campagnes (68)</button>
-            <button id="tab_skirmish" class="${this.menuTab === 'skirmish' ? 'active' : ''}">Skirmish Lobby</button>
-            <button id="tab_codex" class="${this.menuTab === 'codex' ? 'active' : ''}">Facties & Codex</button>
+            <button id="tab_flagship" class="${this.menuTab === 'flagship' ? 'active' : ''}">${t('tabFlagship')}</button>
+            <button id="tab_campaigns" class="${this.menuTab === 'campaigns' ? 'active' : ''}">${t('tabCampaigns')}</button>
+            <button id="tab_skirmish" class="${this.menuTab === 'skirmish' ? 'active' : ''}">${t('tabSkirmish')}</button>
+            <button id="tab_codex" class="${this.menuTab === 'codex' ? 'active' : ''}">${t('tabCodex')}</button>
           </div>
           <div class="field-group" style="border-top:1px solid rgba(138,112,56,0.35); padding-top:10px;">
-            <label style="color:var(--gold); font-weight:bold">Moeilijkheidsgraad (Campagne & Skirmish)</label>
+            <label style="color:var(--gold); font-weight:bold">${t('diffLabel')}</label>
             <select id="globalDiff">
-              <option value="vredig" ${this.skDiff === 'vredig' ? 'selected' : ''}>Vredig — Heel Makkelijk (5 min geen aanvallen)</option>
-              <option value="verhaal" ${this.skDiff === 'verhaal' ? 'selected' : ''}>Verhaal — Makkelijk (2 min opbouwtijd)</option>
-              <option value="normaal" ${this.skDiff === 'normaal' ? 'selected' : ''}>Normaal (Standaard RTS)</option>
-              <option value="moeilijk" ${this.skDiff === 'moeilijk' ? 'selected' : ''}>Moeilijk (Agressieve AI)</option>
+              <option value="vredig" ${this.skDiff === 'vredig' ? 'selected' : ''}>${t('diffVredig')}</option>
+              <option value="verhaal" ${this.skDiff === 'verhaal' ? 'selected' : ''}>${t('diffVerhaal')}</option>
+              <option value="normaal" ${this.skDiff === 'normaal' ? 'selected' : ''}>${t('diffNormaal')}</option>
+              <option value="moeilijk" ${this.skDiff === 'moeilijk' ? 'selected' : ''}>${t('diffMoeilijk')}</option>
             </select>
             <small style="color:#cbb996; font-size:11px">
               ${
                 this.skDiff === 'vredig'
-                  ? 'Ruime extra voorraad, +20 Trouw, 5 min wapenstilstand in Skirmish en zeer rustige golven in missies.'
+                  ? t('diffDescVredig')
                   : this.skDiff === 'verhaal'
-                  ? 'Extra startvoorraad, 2 min opbouwtijd en mildere aanvallen.'
+                  ? t('diffDescVerhaal')
                   : this.skDiff === 'moeilijk'
-                  ? 'Snelle, sterke vijandelijke aanvallen en AI-bonus.'
-                  : 'Standaard GDD-balans.'
+                  ? t('diffDescMoeilijk')
+                  : t('diffDescNormaal')
               }
             </small>
           </div>
           <div style="font-size:12px; color:#cbb996; line-height:1.5; border-top:1px solid rgba(138,112,56,0.35); padding-top:10px;">
             ${
               loadGameSnapshot()
-                ? `<button id="btnLoadQuickSave" class="primary" style="width:100%; margin-bottom:10px">Laad Opgeslagen Spel (${loadGameSnapshot()!.savedAt})</button>`
+                ? `<button id="btnLoadQuickSave" class="primary" style="width:100%; margin-bottom:10px">${t('loadSave')} (${loadGameSnapshot()!.savedAt})</button>`
                 : ''
             }
-            <strong style="color:var(--gold)">Het Verbond & De Raad (3D Home City)</strong><br/>
-            Bekijk rechts hoe uw heiligdom en stad zichtbaar groeien over vijf tijdperken (ca. 2000–430 v.Chr.).<br/><br/>
-            <strong>Besturing in-game:</strong><br/>
-            • <b>Links klikken / slepen:</b> selecteren (dubbelklik = alle zelfde type)<br/>
-            • <b>Rechts klikken:</b> bewegen, verzamelen, bouwen, garrison of rally point<br/>
-            • <b>Ctrl+1..9 / 1..9:</b> legergroepen · <b>A + klik:</b> Attack-Move<br/>
-            • <b>WASD:</b> camera · <b>Q/E:</b> 90° draaien · <b>Scroll:</b> zoom
+            <strong style="color:var(--gold)">${t('homeCityTitle')}</strong><br/>
+            ${t('homeCityDesc')}<br/><br/>
+            <strong>${t('controlsTitle')}</strong><br/>
+            • ${t('ctrlSelect')}<br/>
+            • ${t('ctrlOrder')}<br/>
+            • ${t('ctrlGroups')}<br/>
+            • ${t('ctrlCam')}
           </div>
         </div>
         <div class="homecity-bar panel-box">
           <span style="font-size:12px; color:var(--gold)">Home City:</span>
           <select id="hcFaction">
-            ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.homeFaction ? 'selected' : ''}>${f.shortName}</option>`).join('')}
+            ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.homeFaction ? 'selected' : ''}>${tFactionName(f.id, f.shortName)}</option>`).join('')}
           </select>
           <select id="hcAge">
-            ${([1, 2, 3, 4, 5] as AgeNumber[]).map((a) => `<option value="${a}" ${a === this.homeAge ? 'selected' : ''}>Tijdperk ${AGES[a].roman}</option>`).join('')}
+            ${([1, 2, 3, 4, 5] as AgeNumber[]).map((a) => `<option value="${a}" ${a === this.homeAge ? 'selected' : ''}>${t('age')} ${AGES[a].roman}</option>`).join('')}
           </select>
         </div>
         <div class="menu-content">
@@ -133,6 +139,11 @@ export class GameUI {
       this.homeCity = new HomeCityScene(bgEl);
       this.homeCity.setFactionAndAge(this.homeFaction, this.homeAge);
     }
+
+    document.getElementById('btnLangMenu')?.addEventListener('click', () => {
+      toggleLang();
+      this.showMainMenu();
+    });
 
     (['flagship', 'campaigns', 'skirmish', 'codex'] as const).forEach((t) => {
       document.getElementById(`tab_${t}`)?.addEventListener('click', () => {
@@ -176,17 +187,17 @@ export class GameUI {
         for (const m of c.missions) if (m.isFlagship) flagships.push(m);
       }
       body.innerHTML = `
-        <h2 style="margin:0 0 4px; color:var(--gold)">Drie Uitgewerkte Voorbeeldmissies (Hoofdstuk 07)</h2>
-        <p style="margin:0; font-size:12px; color:#cbb996">Deze drie missies bewijzen het hele ontwerp: voorraad & hofdruk, water & belegering, en herbouw onder vuur.</p>
+        <h2 style="margin:0 0 4px; color:var(--gold)">${t('flagshipHeader')}</h2>
+        <p style="margin:0; font-size:12px; color:#cbb996">${t('flagshipSub')}</p>
         <div class="flagship-grid">
           ${flagships
             .map(
               (m) => `
             <div class="flagship-item">
               <span class="badge">${m.scripture} · ${m.template}</span>
-              <h3>${m.title}</h3>
-              <p>${m.briefing}</p>
-              <button class="primary" data-launch-mission="${m.id}">Speel Missie</button>
+              <h3>${tFlagship(m.flagshipKey, 'title', m.title)}</h3>
+              <p>${tFlagship(m.flagshipKey, 'briefing', m.briefing)}</p>
+              <button class="primary" data-launch-mission="${m.id}">${t('playMission')}</button>
             </div>
           `
             )
@@ -240,64 +251,64 @@ export class GameUI {
       });
     } else if (this.menuTab === 'skirmish') {
       body.innerHTML = `
-        <h2 style="margin:0 0 8px; color:var(--gold)">Skirmish Lobby — Tijdperkvensters (Hoofdstuk 08)</h2>
+        <h2 style="margin:0 0 8px; color:var(--gold)">${t('skirmishHeader')}</h2>
         <div class="skirmish-grid">
           <div class="field-group">
-            <label>Tijdperkvenster</label>
+            <label>${t('eraWindow')}</label>
             <select id="skWindow">
-              ${Object.values(SKIRMISH_WINDOWS).map((w) => `<option value="${w.id}" ${w.id === this.skWindow ? 'selected' : ''}>${w.name}</option>`).join('')}
+              ${Object.values(SKIRMISH_WINDOWS).map((w) => `<option value="${w.id}" ${w.id === this.skWindow ? 'selected' : ''}>${tWindowName(w.id, w.name)}</option>`).join('')}
             </select>
             <small style="color:#cbb996">${SKIRMISH_WINDOWS[this.skWindow].description}</small>
           </div>
           <div class="field-group">
-            <label>Kaarttype (≥2 terreinen, ≥3 waterpunten)</label>
+            <label>${t('mapType')}</label>
             <select id="skMap">
-              ${Object.values(MAP_TYPES).map((m) => `<option value="${m.id}" ${m.id === this.skMap ? 'selected' : ''}>${m.name} — ${m.terrainDesc}</option>`).join('')}
+              ${Object.values(MAP_TYPES).map((m) => `<option value="${m.id}" ${m.id === this.skMap ? 'selected' : ''}>${tMapName(m.id, m.name)}</option>`).join('')}
             </select>
           </div>
           <div class="field-group">
-            <label>Uw Beschaving</label>
+            <label>${t('yourCiv')}</label>
             <select id="skPlayer">
-              ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skPlayerFaction ? 'selected' : ''}>${f.name} (Piek: ${f.peakWindow})</option>`).join('')}
+              ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skPlayerFaction ? 'selected' : ''}>${tFactionName(f.id, f.name)} (${t('colPeak')}: ${f.peakWindow})</option>`).join('')}
             </select>
-            <small style="color:#cbb996">${FACTIONS[this.skPlayerFaction].focus} · Uniek: ${UNITS[FACTIONS[this.skPlayerFaction].uniqueUnitId]?.name}</small>
+            <small style="color:#cbb996">${FACTIONS[this.skPlayerFaction].focus} · ${t('colUnique')}: ${UNITS[FACTIONS[this.skPlayerFaction].uniqueUnitId]?.name}</small>
           </div>
           <div class="field-group">
-            <label>Tegenstander (AI)</label>
+            <label>${t('enemyAi')}</label>
             <select id="skEnemy">
-              ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skEnemyFaction ? 'selected' : ''}>${f.name} (Piek: ${f.peakWindow})</option>`).join('')}
+              ${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skEnemyFaction ? 'selected' : ''}>${tFactionName(f.id, f.name)} (${t('colPeak')}: ${f.peakWindow})</option>`).join('')}
             </select>
           </div>
           <div class="field-group">
-            <label>Moeilijkheid</label>
+            <label>${t('difficulty')}</label>
             <select id="skDiff">
-              <option value="vredig" ${this.skDiff === 'vredig' ? 'selected' : ''}>Vredig — Heel Makkelijk (5 min geen aanvallen)</option>
-              <option value="verhaal" ${this.skDiff === 'verhaal' ? 'selected' : ''}>Verhaal — Makkelijk (2 min opbouwtijd)</option>
-              <option value="normaal" ${this.skDiff === 'normaal' ? 'selected' : ''}>Normaal</option>
-              <option value="moeilijk" ${this.skDiff === 'moeilijk' ? 'selected' : ''}>Moeilijk (Sterkere AI)</option>
+              <option value="vredig" ${this.skDiff === 'vredig' ? 'selected' : ''}>${t('diffVredig')}</option>
+              <option value="verhaal" ${this.skDiff === 'verhaal' ? 'selected' : ''}>${t('diffVerhaal')}</option>
+              <option value="normaal" ${this.skDiff === 'normaal' ? 'selected' : ''}>${t('diffNormaal')}</option>
+              <option value="moeilijk" ${this.skDiff === 'moeilijk' ? 'selected' : ''}>${t('diffMoeilijk')}</option>
             </select>
           </div>
           <div class="field-group">
-            <label>Teammodus</label>
+            <label>${t('teamMode')}</label>
             <select id="skTeamMode">
-              <option value="1v1" ${this.skTeamMode === '1v1' ? 'selected' : ''}>1 vs 1 (Klassiek)</option>
-              <option value="2v2" ${this.skTeamMode === '2v2' ? 'selected' : ''}>2 vs 2 (Met AI-bondgenoot!)</option>
+              <option value="1v1" ${this.skTeamMode === '1v1' ? 'selected' : ''}>${t('team1v1')}</option>
+              <option value="2v2" ${this.skTeamMode === '2v2' ? 'selected' : ''}>${t('team2v2')}</option>
             </select>
           </div>
           ${
             this.skTeamMode === '2v2'
               ? `<div class="field-group">
-                  <label>Bondgenoot (Team 1)</label>
-                  <select id="skAlly">${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skAllyFaction ? 'selected' : ''}>${f.name}</option>`).join('')}</select>
+                  <label>${t('allyCiv')}</label>
+                  <select id="skAlly">${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skAllyFaction ? 'selected' : ''}>${tFactionName(f.id, f.name)}</option>`).join('')}</select>
                 </div>
                 <div class="field-group">
-                  <label>2e Tegenstander (Team 2)</label>
-                  <select id="skEnemy2">${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skEnemy2Faction ? 'selected' : ''}>${f.name}</option>`).join('')}</select>
+                  <label>${t('enemy2Civ')}</label>
+                  <select id="skEnemy2">${FACTION_LIST.map((f) => `<option value="${f.id}" ${f.id === this.skEnemy2Faction ? 'selected' : ''}>${tFactionName(f.id, f.name)}</option>`).join('')}</select>
                 </div>`
               : ''
           }
           <div class="field-group" style="justify-content:flex-end">
-            <button id="btnStartSkirmish" class="primary" style="padding:11px">Start Skirmish</button>
+            <button id="btnStartSkirmish" class="primary" style="padding:11px">${t('startSkirmish')}</button>
           </div>
         </div>
       `;
@@ -389,13 +400,13 @@ export class GameUI {
     div.className = 'modal-backdrop';
     div.innerHTML = `
       <div class="modal-box panel-box">
-        <span class="badge">${m.scripture} · Tijdperk ${AGES[m.age].roman} · ${m.template.toUpperCase()}</span>
-        <h2>${m.title}</h2>
-        <p style="font-size:14px; line-height:1.55; color:#f4e8ce">${m.briefing}</p>
-        <p style="font-size:12px; color:#cbb996"><b>Unieke beat:</b> ${m.uniqueBeat}<br/><b>Helden:</b> ${m.heroes.map((h) => HEROES[h]?.name || h).join(', ')} · <b>Niveau:</b> ${this.skDiff.toUpperCase()}</p>
+        <span class="badge">${m.scripture} · ${t('age')} ${AGES[m.age].roman} · ${m.template.toUpperCase()}</span>
+        <h2>${tFlagship(m.flagshipKey, 'title', m.title)}</h2>
+        <p style="font-size:14px; line-height:1.55; color:#f4e8ce">${tFlagship(m.flagshipKey, 'briefing', m.briefing)}</p>
+        <p style="font-size:12px; color:#cbb996"><b>${t('uniqueBeat')}:</b> ${m.uniqueBeat}<br/><b>${t('heroes')}:</b> ${m.heroes.map((h) => HEROES[h]?.name || h).join(', ')} · <b>${t('level')}:</b> ${this.skDiff.toUpperCase()}</p>
         <div style="margin-top:16px; display:flex; justify-content:flex-end; gap:10px">
-          <button id="btnCancelBrief">Annuleren</button>
-          <button class="primary" id="btnConfirmLaunch">Start Missie</button>
+          <button id="btnCancelBrief">${t('cancel')}</button>
+          <button class="primary" id="btnConfirmLaunch">${t('startMission')}</button>
         </div>
       </div>
     `;
@@ -457,27 +468,27 @@ export class GameUI {
     const idleWorkerCount = engine.units.filter((u) => u.owner === 0 && u.hp > 0 && !u.isHero && u.defId === 'worker' && u.state === 'idle').length;
 
     // Build selection info
-    let selHtml = `<div class="sel-stats" style="color:#cbb996">Selecteer een eenheid of gebouw.<br/>Gebruik de knoppen rechts om gebouwen te plaatsen of troepen te trainen.</div>`;
+    let selHtml = `<div class="sel-stats" style="color:#cbb996">${t('selHint')}</div>`;
     if (primaryUnit) {
       const hDef = primaryUnit.isHero && primaryUnit.heroId ? HEROES[primaryUnit.heroId] : null;
       const uDef = hDef ? null : UNITS[primaryUnit.defId];
-      const name = hDef ? hDef.name : uDef ? uDef.name : 'Eenheid';
-      const waterTxt = primaryUnit.hasWater ? 'Voldoende' : primaryUnit.thirstTimer > 45 ? 'DORST!' : 'Buiten put';
+      const name = hDef ? hDef.name : uDef ? uDef.name : 'Unit';
+      const waterTxt = primaryUnit.hasWater ? t('waterOk') : primaryUnit.thirstTimer > 45 ? t('waterThirst') : t('waterDry');
       selHtml = `
         <div class="sel-body">
           <div class="portrait-box">${getPortraitSvg(hDef ? 'hero' : 'unit', selUnits.length > 1 ? `${selUnits.length}x` : name)}</div>
           <div class="sel-stats">
             <b>${name}</b> ${selUnits.length > 1 ? `(+${selUnits.length - 1})` : ''}<br/>
-            HP ${Math.round(primaryUnit.hp)}/${primaryUnit.maxHp} · Moreel ${Math.round(primaryUnit.morale)}%<br/>
+            HP ${Math.round(primaryUnit.hp)}/${primaryUnit.maxHp} · ${t('morale')} ${Math.round(primaryUnit.morale)}%<br/>
             Water: <span style="color:${primaryUnit.hasWater ? 'var(--water)' : '#f2a65a'}">${waterTxt}</span>
-            ${primaryUnit.packedBuildingKind ? `<div class="hero-abilities"><button class="primary" id="btnUnpack">Uitpakken (${BUILDINGS[primaryUnit.packedBuildingKind].name})</button></div>` : ''}
+            ${primaryUnit.packedBuildingKind ? `<div class="hero-abilities"><button class="primary" id="btnUnpack">${t('unpack')} (${BUILDINGS[primaryUnit.packedBuildingKind].name})</button></div>` : ''}
             ${
               selectedWorkerIds.length > 0
                 ? `<div class="hero-abilities">
-                    <button id="btnGatherFood">Voedsel</button>
-                    <button id="btnGatherWood">Hout</button>
-                    <button id="btnGatherMetal">Metaal</button>
-                    <button id="btnGatherGold">Goud</button>
+                    <button id="btnGatherFood">${t('food')}</button>
+                    <button id="btnGatherWood">${t('wood')}</button>
+                    <button id="btnGatherMetal">${t('metal')}</button>
+                    <button id="btnGatherGold">${t('gold')}</button>
                   </div>`
                 : ''
             }
@@ -578,14 +589,15 @@ export class GameUI {
       primaryUnit?.id, Math.round(primaryUnit?.hp || 0), Math.ceil(primaryUnit?.smallCooldown || 0), Math.ceil(primaryUnit?.largeCooldown || 0),
       selBldg?.id, Math.round(selBldg?.progress || 0), selBldg?.trainQueue.length, idleWorkerCount, selectedWorkerIds.length,
       this.placingKind, engine.notifications[0]?.id, engine.objectives.map((o) => (o.progressText || '') + o.completed).join('|'),
-      engine.paused, engine.isNight,
+      engine.paused, engine.isNight, getLang(),
     ].join(';');
 
     if (snapKey !== this.lastHudHtml) {
       this.lastHudHtml = snapKey;
+      const meterLabel = tMeterName(f.meterName);
 
-      const panelSelection = `<div class="hud-panel"><h2>SELECTIE</h2>${selHtml}</div>`;
-      const panelCommands = `<div class="hud-panel"><h2>${selBldg ? `${BUILDINGS[selBldg.kind].name.toUpperCase()} — TRAINEN / TECH` : 'BOUWEN (KLIK & PLAATS OP KAART)'}</h2><div class="cmd-grid">${cmdButtons}</div></div>`;
+      const panelSelection = `<div class="hud-panel"><h2>${t('selection')}</h2>${selHtml}</div>`;
+      const panelCommands = `<div class="hud-panel"><h2>${selBldg ? `${BUILDINGS[selBldg.kind].name.toUpperCase()} — ${t('trainTech')}` : t('buildPrompt')}</h2><div class="cmd-grid">${cmdButtons}</div></div>`;
       const panelMinimap = `<div class="minimap-wrap"><canvas class="minimap-canvas" id="minimapCanvas" width="200" height="132"></canvas></div>`;
 
       const bottomOrder =
@@ -596,34 +608,35 @@ export class GameUI {
       hudRoot.innerHTML = `
         <div class="hud-topbar">
           <div class="hud-chip panel-box">
-            <strong>TIJDPERK ${ageInfo.roman} · ${engine.config.difficulty.toUpperCase()} ${engine.isNight ? '· NACHT' : ''}</strong>
-            <span>${ageInfo.name}</span>
+            <strong>${t('age')} ${ageInfo.roman} · ${engine.config.difficulty.toUpperCase()} ${engine.isNight ? `· ${t('night')}` : ''}</strong>
+            <span>${tAgeName(p.age, ageInfo.name)}</span>
             ${
               p.ageUpTarget
-                ? `<div style="font-size:11px; color:var(--gold); margin-top:3px">Overgang naar ${AGES[p.ageUpTarget].roman}: ${Math.round(p.ageUpProgress * 100)}%</div>`
+                ? `<div style="font-size:11px; color:var(--gold); margin-top:3px">${t('age')} ${AGES[p.ageUpTarget].roman}: ${Math.round(p.ageUpProgress * 100)}%</div>`
                 : nextAge
-                ? `<div style="margin-top:4px"><button class="primary" id="btnOpenAgeUp" style="font-size:11px; padding:3px 7px">Naar Tijdperk ${AGES[nextAge].roman} (${formatCostShort(AGES[nextAge].upgradeCost)})</button></div>`
+                ? `<div style="margin-top:4px"><button class="primary" id="btnOpenAgeUp" style="font-size:11px; padding:3px 7px">${t('advanceToAge')} ${AGES[nextAge].roman} (${formatCostShort(AGES[nextAge].upgradeCost)})</button></div>`
                 : ''
             }
           </div>
           <div class="hud-controls">
             <button id="btnCamClassic">Classic</button>
             <button id="btnCamPano">Panoramic</button>
-            <button id="btnCycleForm">Formatie: ${engine.activeFormation}</button>
+            <button id="btnCycleForm">${t('formation')}: ${engine.activeFormation}</button>
             <button id="btnCycleLayout">HUD: ${this.hudLayout}</button>
-            <button id="btnQuickSave">Opslaan</button>
-            <button id="btnPause">${engine.paused ? 'Hervat' : 'Pauze'}</button>
-            <button id="btnMute">Geluid</button>
-            <button id="btnMenu">Menu</button>
+            <button id="btnQuickSave">${t('save')}</button>
+            <button id="btnPause">${engine.paused ? t('resume') : t('pause')}</button>
+            <button id="btnMute">${t('audio')}</button>
+            <button id="btnLangHud" class="primary">${getLang().toUpperCase()}</button>
+            <button id="btnMenu">${t('menu')}</button>
           </div>
           <div class="hud-chip panel-box" style="text-align:right">
-            <strong>RAAD: ${activeCouncil ? activeCouncil.name.toUpperCase() : 'GEEN'}</strong>
-            <span>${activeCouncil ? activeCouncil.title : f.shortName}</span>
+            <strong>${t('council')}: ${activeCouncil ? activeCouncil.name.toUpperCase() : '—'}</strong>
+            <span>${activeCouncil ? activeCouncil.title : tFactionName(f.id, f.shortName)}</span>
           </div>
         </div>
 
         <div class="hud-objectives panel-box">
-          <h3>DOELEN ${engine.config.mission ? `· ${engine.config.mission.scripture}` : '· SKIRMISH'}</h3>
+          <h3>${t('objectives')} ${engine.config.mission ? `· ${engine.config.mission.scripture}` : '· SKIRMISH'}</h3>
           ${engine.objectives
             .map(
               (o) => `<div class="obj-line ${o.completed ? 'done' : ''}"><span>${o.text}</span><b>${o.progressText || ''}</b></div>`
@@ -639,29 +652,29 @@ export class GameUI {
         </div>
 
         <div class="hud-resources panel-box">
-          <div class="res-row">${RES_ICONS.food}<span>Voedsel</span><b>${Math.floor(p.resources.food)}</b></div>
-          <div class="res-row">${RES_ICONS.wood}<span>Hout</span><b>${Math.floor(p.resources.wood)}</b></div>
-          <div class="res-row">${RES_ICONS.metal}<span>Metaal</span><b>${Math.floor(p.resources.metal)}</b></div>
-          <div class="res-row">${RES_ICONS.gold}<span>Goud</span><b>${Math.floor(p.resources.gold)}</b></div>
-          <div class="res-row">${RES_ICONS.pop}<span>Bevolking</span><b>${p.pop}/${p.popCap}</b></div>
+          <div class="res-row">${RES_ICONS.food}<span>${t('food')}</span><b>${Math.floor(p.resources.food)}</b></div>
+          <div class="res-row">${RES_ICONS.wood}<span>${t('wood')}</span><b>${Math.floor(p.resources.wood)}</b></div>
+          <div class="res-row">${RES_ICONS.metal}<span>${t('metal')}</span><b>${Math.floor(p.resources.metal)}</b></div>
+          <div class="res-row">${RES_ICONS.gold}<span>${t('gold')}</span><b>${Math.floor(p.resources.gold)}</b></div>
+          <div class="res-row">${RES_ICONS.pop}<span>${t('pop')}</span><b>${p.pop}/${p.popCap}</b></div>
           ${
             idleWorkerCount > 0
-              ? `<button class="idolatry-btn primary" id="btnAutoWork" style="margin-top:6px">Auto-Werk (${idleWorkerCount} vrij)</button>`
+              ? `<button class="idolatry-btn primary" id="btnAutoWork" style="margin-top:6px">${t('autoWork')} (${idleWorkerCount} ${t('idle')})</button>`
               : ''
           }
           <div class="trouw-meter">
-            <div class="trouw-head"><span>${f.meterName}</span><span>${Math.round(p.trouw)} (+${p.trouwRatePerMin}/m)</span></div>
+            <div class="trouw-head"><span>${meterLabel}</span><span>${Math.round(p.trouw)} (+${p.trouwRatePerMin}/m)</span></div>
             <div class="trouw-bar"><div class="trouw-fill" style="width:${trouwPct}%; background:${barGrad}"></div></div>
             <div class="trouw-zone">
-              <span style="color:${zone === 'schuld' ? '#ff9490' : zone === 'verbond' ? '#9ed4f5' : '#e0cfa8'}">Zone: ${zone === 'schuld' ? 'Schuld' : zone === 'verbond' ? 'Verbond' : 'Gewoon'}</span>
-              <span>${p.hasIron ? 'IJzer' : 'Brons'}</span>
+              <span style="color:${zone === 'schuld' ? '#ff9490' : zone === 'verbond' ? '#9ed4f5' : '#e0cfa8'}">${zone === 'schuld' ? t('zoneSchuld') : zone === 'verbond' ? t('zoneVerbond') : t('zoneGewoon')}</span>
+              <span>${p.hasIron ? t('iron') : t('bronze')}</span>
             </div>
-            <button class="idolatry-btn danger" id="btnOpenIdolatry">Afgoderij / Verbond</button>
+            <button class="idolatry-btn danger" id="btnOpenIdolatry">${t('idolatryBtn')}</button>
           </div>
         </div>
 
         <div class="hud-decrees panel-box">
-          <h2>DECREETEN (${activeCouncil ? activeCouncil.name : 'RAAD'})</h2>
+          <h2>${t('decrees')} (${activeCouncil ? activeCouncil.name : t('council')})</h2>
           ${
             activeCouncil
               ? activeCouncil.decrees
@@ -670,8 +683,8 @@ export class GameUI {
                     const disabled = d.isLarge && used >= 1;
                     const cost = Math.round(d.trouwCost * (d.isLarge ? 1 : 1 + used * 0.35));
                     return `<div class="decree-card ${d.isLarge ? 'large' : ''} ${disabled ? 'used' : ''}" data-decree="${d.id}">
-                      <b>${d.name}</b> ${d.isLarge ? '(Groot)' : ''}
-                      <small>${d.description} · ${cost} ${f.meterName}</small>
+                      <b>${d.name}</b> ${d.isLarge ? `(${t('large')})` : ''}
+                      <small>${d.description} · ${cost} ${meterLabel}</small>
                     </div>`;
                   })
                   .join('')
@@ -734,6 +747,10 @@ export class GameUI {
     document.getElementById('btnMute')?.addEventListener('click', () => {
       const muted = this.cb.onToggleMute();
       engine.notify(muted ? 'Geluid gedempt.' : 'Geluid ingeschakeld.', 'info');
+    });
+    document.getElementById('btnLangHud')?.addEventListener('click', () => {
+      toggleLang();
+      this.lastHudHtml = '';
     });
     document.getElementById('btnMenu')?.addEventListener('click', () => this.cb.onExitToMenu());
     document.getElementById('btnOpenAgeUp')?.addEventListener('click', () => {
@@ -869,10 +886,10 @@ export class GameUI {
       mRoot.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-box panel-box" style="text-align:center">
-            <h2>${engine.gameOver.victory ? 'OVERWINNING' : 'NEDERLAAG'}</h2>
+            <h2>${engine.gameOver.victory ? t('victory') : t('defeat')}</h2>
             <p style="font-size:14px; line-height:1.5">${engine.gameOver.reason}</p>
-            <p style="font-size:12px; color:#cbb996">Score: ${engine.players[0].score} · ${FACTIONS[engine.players[0].faction].meterName}: ${Math.round(engine.players[0].trouw)}</p>
-            <div style="margin-top:16px"><button class="primary" id="btnBackMenu">Terug naar Hoofdmenu</button></div>
+            <p style="font-size:12px; color:#cbb996">Score: ${engine.players[0].score} · ${tMeterName(FACTIONS[engine.players[0].faction].meterName)}: ${Math.round(engine.players[0].trouw)}</p>
+            <div style="margin-top:16px"><button class="primary" id="btnBackMenu">${t('backToMenu')}</button></div>
           </div>
         </div>
       `;
@@ -927,8 +944,8 @@ export class GameUI {
       mRoot.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-box panel-box">
-            <h2>Overgang naar Tijdperk ${AGES[nextAge].roman}: ${AGES[nextAge].name}</h2>
-            <p style="font-size:13px; color:#cbb996">Kies één sleutelfiguur voor De Raad. Deze keuze bepaalt uw passieve bonus en decreten.</p>
+            <h2>${t('ageUpTitle')} ${AGES[nextAge].roman}: ${tAgeName(nextAge, AGES[nextAge].name)}</h2>
+            <p style="font-size:13px; color:#cbb996">${t('ageUpDesc')}</p>
             <div class="choice-grid">
               ${choices
                 .map(
@@ -936,13 +953,13 @@ export class GameUI {
                     <h3>${c.name}</h3>
                     <small style="color:var(--gold)">${c.title}</small>
                     <p>${c.passiveDesc}</p>
-                    <p style="font-size:11px; color:#cbb996">Groot decreet: <b>${c.decrees.find((d) => d.isLarge)?.name}</b></p>
-                    <button class="primary" data-pick-council="${c.id}">Kies ${c.name}</button>
+                    <p style="font-size:11px; color:#cbb996">${t('majorDecree')}: <b>${c.decrees.find((d) => d.isLarge)?.name}</b></p>
+                    <button class="primary" data-pick-council="${c.id}">${t('choose')} ${c.name}</button>
                   </div>`
                 )
                 .join('')}
             </div>
-            <div style="margin-top:12px; text-align:right"><button id="btnCloseModal">Annuleren</button></div>
+            <div style="margin-top:12px; text-align:right"><button id="btnCloseModal">${t('cancel')}</button></div>
           </div>
         </div>
       `;
@@ -969,21 +986,21 @@ export class GameUI {
       mRoot.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-box panel-box">
-            <h2>Verzoeking op het Verbond-spoor</h2>
-            <p style="font-size:13px; color:#cbb996">Korte militaire of economische spike — ten koste van zware schuld op uw ${f.meterName}-meter en oordeelrisico (droogte, plaag, moreelverlies).</p>
+            <h2>${t('idolModalTitle')}</h2>
+            <p style="font-size:13px; color:#cbb996">${t('idolModalDesc')}</p>
             <div class="choice-grid">
               <div class="choice-card">
-                <h3>Afgoderij (Hoogaltaar / Baäl)</h3>
-                <p>Direct <b>+240 Goud</b>, maar <b>−30 ${f.meterName}</b>. Hoge kans op oordeel-events in de schuld.</p>
-                <button class="danger" id="btnDoIdol">Kies Afgoderij</button>
+                <h3>${t('idolOpt1Title')}</h3>
+                <p>${t('idolOpt1Desc')}</p>
+                <button class="danger" id="btnDoIdol">${t('idolOpt1Btn')}</button>
               </div>
               <div class="choice-card">
-                <h3>Buitenlands Verbond</h3>
-                <p>Direct <b>2 Strijdwagens + 1 Boogschutter</b>, maar <b>−20 ${f.meterName}</b>.</p>
-                <button class="danger" id="btnDoAlly">Sluit Buitenlands Verbond</button>
+                <h3>${t('idolOpt2Title')}</h3>
+                <p>${t('idolOpt2Desc')}</p>
+                <button class="danger" id="btnDoAlly">${t('idolOpt2Btn')}</button>
               </div>
             </div>
-            <div style="margin-top:12px; text-align:right"><button id="btnCloseModal">Sluiten</button></div>
+            <div style="margin-top:12px; text-align:right"><button id="btnCloseModal">${t('close')}</button></div>
           </div>
         </div>
       `;
