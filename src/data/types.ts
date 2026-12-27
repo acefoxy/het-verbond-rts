@@ -274,7 +274,7 @@ export interface MissionDefinition {
   briefing: string;
   epilogue: string;
   isFlagship?: boolean;
-  flagshipKey?: 'jozef' | 'hizkia' | 'nehemia';
+  flagshipKey?: 'jozef' | 'hizkia' | 'nehemia' | 'jericho' | 'gideon' | 'goliath' | 'karmel' | 'schelfzee' | 'babel_val';
   durationHint: string;
 }
 

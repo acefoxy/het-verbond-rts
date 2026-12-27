@@ -41,8 +41,8 @@ export function toggleLang(): Lang {
 const STRINGS: Record<string, { en: string; nl: string }> = {
   gameTitle: { en: 'THE COVENANT', nl: 'HET VERBOND' },
   gameSubtitle: { en: '3D RTS from Abraham to Nehemiah · AoE III/IV Style', nl: '3D RTS van Abraham tot Nehemia · AoE III/IV Stijl' },
-  tabFlagship: { en: '3 Flagship Missions', nl: '3 Voorbeeldmissies' },
-  tabCampaigns: { en: '9 Campaigns (71)', nl: '9 Campagnes (71)' },
+  tabFlagship: { en: '9 Featured Setpieces', nl: '9 Unieke Setpieces' },
+  tabCampaigns: { en: '12 Campaigns (95)', nl: '12 Campagnes (95)' },
   tabSkirmish: { en: 'Skirmish Lobby', nl: 'Skirmish Lobby' },
   tabCodex: { en: 'Factions & Codex', nl: 'Facties & Codex' },
   diffLabel: { en: 'Difficulty (Campaign & Skirmish)', nl: 'Moeilijkheidsgraad (Campagne & Skirmish)' },
@@ -71,10 +71,10 @@ const STRINGS: Record<string, { en: string; nl: string }> = {
   ctrlOrder: { en: 'Right click: move, gather, build, garrison or rally point', nl: 'Rechts klikken: bewegen, verzamelen, bouwen, garrison of rally point' },
   ctrlGroups: { en: 'Ctrl+1..9 / 1..9: control groups · A + click: Attack-Move', nl: 'Ctrl+1..9 / 1..9: legergroepen · A + klik: Attack-Move' },
   ctrlCam: { en: 'WASD: camera · Q/E: 90° rotate · Scroll: zoom', nl: 'WASD: camera · Q/E: 90° draaien · Scroll: zoom' },
-  flagshipHeader: { en: 'Three Hand-Crafted Flagship Missions', nl: 'Drie Uitgewerkte Voorbeeldmissies (Hoofdstuk 07)' },
+  flagshipHeader: { en: 'Nine Hand-Crafted Biblical Setpiece Missions', nl: 'Negen Uitgewerkte Bijbelse Setpiece-Missies' },
   flagshipSub: {
-    en: 'These three missions showcase the core design: grain storage & court pressure, water & siege defense, and rebuilding under fire.',
-    nl: 'Deze drie missies bewijzen het hele ontwerp: voorraad & hofdruk, water & belegering, en herbouw onder vuur.',
+    en: 'Custom-scripted scenarios with unique mechanics: collapsing walls of Jericho, Gideon’s night raid, David vs. Goliath, Fire on Carmel, Red Sea crossing, Cyrus at Babylon, Joseph, Hezekiah, and Nehemiah.',
+    nl: 'Speciaal gescripte scenario’s met unieke mechanieken: muren van Jericho, Gideon’s nachtraid, David vs. Goliat, Vuur op de Karmel, Schelfzee, Cyrus bij Babel, Jozef, Hizkia en Nehemia.',
   },
   playMission: { en: 'Play Mission', nl: 'Speel Missie' },
   briefingStart: { en: 'Briefing & Start', nl: 'Briefing & Start' },
@@ -232,7 +232,11 @@ export function tMapName(id: MapTypeId, nlName: string): string {
   return map[id] || nlName;
 }
 
-export function tFlagship(key: 'jozef' | 'hizkia' | 'nehemia' | undefined, field: 'title' | 'briefing', nlFallback: string): string {
+export function tFlagship(
+  key: 'jozef' | 'hizkia' | 'nehemia' | 'jericho' | 'gideon' | 'goliath' | 'karmel' | 'schelfzee' | 'babel_val' | undefined,
+  field: 'title' | 'briefing',
+  nlFallback: string
+): string {
   if (currentLang === 'nl' || !key) return nlFallback;
   const map = {
     jozef: {
@@ -246,6 +250,30 @@ export function tFlagship(key: 'jozef' | 'hizkia' | 'nehemia' | undefined, field
     nehemia: {
       title: 'Nehemiah: Trowel and Sword',
       briefing: 'Jerusalem’s walls lie in ruins while Sanballat, Tobiah, and Geshem mock and raid by night. Rebuild all 8 wall and gate segments within 52 days, resist the Ono trap, and keep Faith ≥ 20. With one hand the trowel, with the other the sword.',
+    },
+    schelfzee: {
+      title: 'Crossing the Red Sea (Moses)',
+      briefing: 'The sea lies ahead and Pharaoh’s chariots charge from behind. Use Moses’ staff and escort Moses and at least 2 Israelite caravans safely across the eastern shore.',
+    },
+    jericho: {
+      title: 'The Walls of Jericho (Joshua)',
+      briefing: 'Jericho’s double walls are shut tight. Bring the 3D Ark of the Covenant near the city, raise Faith ≥ 55, and sound the shofar to collapse every wall of Jericho at once!',
+    },
+    gideon: {
+      title: 'Gideon and the 300 (Night Raid)',
+      briefing: 'A vast Midianite camel camp fills the valley at night. Strike with Gideon’s 300 torches and jars to shatter enemy morale and destroy all 3 camps.',
+    },
+    goliath: {
+      title: 'David vs. Goliath (Valley of Elah)',
+      briefing: 'The giant Champion of Gath taunts Israel’s lines. Step forward with David, fell Goliath with your sling, shatter Philistine morale, and rout their camp.',
+    },
+    karmel: {
+      title: 'Elijah on Mount Carmel',
+      briefing: 'Rebuild the ruined Altar of the LORD on Mount Carmel, raise Faith ≥ 55, and call down Fire from Heaven to shatter Baal’s shrines and end the drought.',
+    },
+    babel_val: {
+      title: 'Cyrus Takes Babylon (Ishtar Gate)',
+      briefing: 'Command Cyrus the Great and the Persian Immortals! Cross the Euphrates fords and breach the blue-and-gold Ishtar Gate of Babylon.',
     },
   };
   return map[key][field];

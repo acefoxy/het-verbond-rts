@@ -19,6 +19,18 @@ export function setupCampaignMission(engine: GameEngine, mission: MissionDefinit
     setupHizkiaMission(engine, mission);
   } else if (mission.flagshipKey === 'nehemia') {
     setupNehemiaMission(engine, mission);
+  } else if (mission.flagshipKey === 'jericho') {
+    setupJerichoMission(engine, mission);
+  } else if (mission.flagshipKey === 'gideon') {
+    setupGideonMission(engine, mission);
+  } else if (mission.flagshipKey === 'goliath') {
+    setupGoliathMission(engine, mission);
+  } else if (mission.flagshipKey === 'karmel') {
+    setupKarmelMission(engine, mission);
+  } else if (mission.flagshipKey === 'schelfzee') {
+    setupSchelfzeeMission(engine, mission);
+  } else if (mission.flagshipKey === 'babel_val') {
+    setupBabelValMission(engine, mission);
   } else {
     setupTemplateMission(engine, mission);
   }
@@ -586,7 +598,362 @@ function setupNehemiaMission(engine: GameEngine, mission: MissionDefinition): vo
 }
 
 // ============================================================================
-// GENERIC TEMPLATE RUNNER FOR ALL OTHER 65 CAMPAIGN MISSIONS
+// SETPIECE 4 — DE MUREN VAN JERICHO (Jozua 6)
+// ============================================================================
+function setupJerichoMission(engine: GameEngine, mission: MissionDefinition): void {
+  const p0 = engine.players[0];
+  p0.resources = { food: 450, wood: 350, metal: 200, gold: 220 };
+  p0.trouw = 30;
+
+  engine.waterPoints = [
+    { id: genId('wp'), name: 'Kamp Gilgal', kind: 'well', x: -34, z: 20, radius: 18, owner: 0, capacity: 100, active: true, droughtTimer: 0 },
+    { id: genId('wp'), name: 'Bron van Jericho', kind: 'oasis', x: 24, z: -12, radius: 16, owner: 1, capacity: 100, active: true, droughtTimer: 0 },
+  ];
+  for (let i = 0; i < 4; i++) {
+    engine.nodes.push({ id: genId('res'), type: 'food', x: -42 + i * 3, z: 10, amount: 500, maxAmount: 500 });
+    engine.nodes.push({ id: genId('res'), type: 'wood', x: -44, z: 24 + i * 3, amount: 500, maxAmount: 500 });
+  }
+
+  // Israelite camp at Gilgal
+  engine.spawnBuilding('tent_camp', 0, -34, 22, true);
+  engine.spawnBuilding('tabernacle', 0, -26, 26, true);
+  engine.spawnBuilding('barracks', 0, -26, 14, true);
+
+  engine.spawnHero('jozua', 0, -20, 16);
+  const ark = engine.spawnUnit('ark', 0, -22, 18);
+  for (let i = 0; i < 6; i++) engine.spawnUnit('worker', 0, -34 + i * 2, 16);
+  for (let i = 0; i < 8; i++) engine.spawnUnit('spearman', 0, -18 + (i % 4) * 2.2, 12 + Math.floor(i / 4) * 2.5);
+  for (let i = 0; i < 4; i++) engine.spawnUnit('priest', 0, -24 + i * 1.8, 20);
+
+  // Double-walled fortress of Jericho at (22, -12)
+  const tc = engine.spawnBuilding('town_center', 1, 22, -12, true);
+  const wallIds: string[] = [];
+  for (let a = 0; a < 10; a++) {
+    const ang = (a / 10) * Math.PI * 2;
+    const w = engine.spawnBuilding(a % 5 === 0 ? 'gate' : 'wall', 1, 22 + Math.cos(ang) * 14, -12 + Math.sin(ang) * 14, true);
+    w.maxHp = 2200; w.hp = 2200;
+    wallIds.push(w.id);
+  }
+  engine.spawnBuilding('tower', 1, 14, -6, true);
+  engine.spawnBuilding('tower', 1, 28, -4, true);
+  for (let i = 0; i < 7; i++) engine.spawnUnit(i % 2 === 0 ? 'archer' : 'spearman', 1, 18 + (i % 4) * 2.5, -10 - Math.floor(i / 4) * 3);
+
+  engine.missionData = { wallIds, wallsFallen: false, arkId: ark.id, tcId: tc.id };
+  engine.objectives = [
+    { id: 'jer_faith', text: 'Breng de Ark nabij Jericho en bereik Trouw ≥ 55 om de muren te doen vallen!', completed: false, progressText: 'Trouw 30/55' },
+    { id: 'jer_tc', text: 'Neem het stadscentrum van Jericho in nadat de muren vallen', completed: false },
+  ];
+  engine.notify(`${mission.title} (${mission.scripture}) — Breng de Ark naar Jericho met Trouw ≥ 55!`, 'scripture');
+
+  engine.onMissionTick = (eng) => {
+    const md = eng.missionData;
+    const p = eng.players[0];
+    const arkU = eng.units.find((u) => u.id === md.arkId && u.hp > 0);
+    const arkNear = arkU && Math.hypot(arkU.x - 22, arkU.z + 12) < 30;
+    eng.objectives[0].progressText = `Trouw ${Math.round(p.trouw)}/55 ${arkNear ? '· Ark bij muur!' : '· Breng Ark dichterbij'}`;
+
+    if (!md.wallsFallen && p.trouw >= 55 && arkNear) {
+      md.wallsFallen = true;
+      eng.objectives[0].completed = true;
+      // Dramatic collapse of ALL Jericho walls!
+      for (const b of eng.buildings) {
+        if (md.wallIds.includes(b.id)) {
+          eng.effects.push({ id: genId('fx'), x: b.x, z: b.z, color: 0xf5d46b, radius: 9, age: 0, maxAge: 1.6 });
+          b.hp = 0;
+        }
+      }
+      eng.onAudioCue?.('ageup');
+      eng.notify('DE RAMSHOORNS KLINKEN! ALLE MUREN VAN JERICHO STORTEN IN!', 'scripture');
+    }
+
+    const tcAlive = eng.buildings.some((b) => b.id === md.tcId && b.hp > 0);
+    if (!tcAlive) {
+      eng.objectives[1].completed = true;
+      eng.endGame(0, 'Jericho is ingenomen! De muren vielen niet door stormrammen, maar door geloof.');
+    }
+  };
+}
+
+// ============================================================================
+// SETPIECE 5 — GIDEON EN DE DRIEHONDERD (Richteren 7)
+// ============================================================================
+function setupGideonMission(engine: GameEngine, mission: MissionDefinition): void {
+  engine.isNight = true;
+  const p0 = engine.players[0];
+  p0.resources = { food: 300, wood: 200, metal: 150, gold: 200 };
+  p0.trouw = 45;
+
+  engine.waterPoints = [
+    { id: genId('wp'), name: 'Bron Harod', kind: 'spring', x: -30, z: 22, radius: 18, owner: 0, capacity: 100, active: true, droughtTimer: 0 },
+  ];
+
+  // Gideon + his elite 300 force (represented as 12 elite warriors)
+  engine.spawnHero('gideon', 0, -28, 20);
+  for (let i = 0; i < 8; i++) engine.spawnUnit('trained_servant', 0, -26 + (i % 4) * 2, 16 + Math.floor(i / 4) * 2.2);
+  for (let i = 0; i < 4; i++) engine.spawnUnit('slinger', 0, -32 + i * 2, 22);
+
+  // Massive Midianite camel camp in the dark valley
+  const camp1 = engine.spawnBuilding('tent_camp', 1, 18, -14, true);
+  const camp2 = engine.spawnBuilding('tent_camp', 1, 30, 4, true);
+  const camp3 = engine.spawnBuilding('tent_camp', 1, 8, -28, true);
+  const df = getDiffFactors(engine);
+  const camelCount = Math.max(6, Math.round(14 * df.countMult));
+  for (let i = 0; i < camelCount; i++) {
+    const c = engine.spawnUnit('camel_raider', 1, 10 + (i % 5) * 5, -22 + Math.floor(i / 5) * 8);
+    c.morale = 55;
+  }
+
+  engine.missionData = { camps: [camp1.id, camp2.id, camp3.id] };
+  engine.objectives = [
+    { id: 'gid_camps', text: 'Vernietig de 3 Midianitische tentenkampen in de nacht (gebruik Gideon’s Driehonderd!)', completed: false, progressText: '0/3' },
+  ];
+  engine.notify('Nachtaanval! Gebruik Gideon’s "Driehonderd met Fakkels & Kruiken" om Midian in paniek te jagen!', 'scripture');
+
+  engine.onMissionTick = (eng) => {
+    const gidAlive = eng.units.some((u) => u.heroId === 'gideon' && u.hp > 0);
+    if (!gidAlive) { eng.endGame(1, 'Gideon is gevallen in de nacht.'); return; }
+    const left = eng.buildings.filter((b) => eng.missionData.camps.includes(b.id) && b.hp > 0).length;
+    eng.objectives[0].progressText = `${3 - left}/3 kampen`;
+    if (left === 0) {
+      eng.objectives[0].completed = true;
+      eng.endGame(0, 'Het zwaard van de HEERE en van Gideon! Het hele Midianitische kamp sloeg op de vlucht.');
+    }
+  };
+}
+
+// ============================================================================
+// SETPIECE 6 — DAVID VS. GOLIAT IN HET DAL VAN ELA (1 Samuël 17)
+// ============================================================================
+function setupGoliathMission(engine: GameEngine, mission: MissionDefinition): void {
+  const p0 = engine.players[0];
+  p0.resources = { food: 400, wood: 250, metal: 200, gold: 250 };
+  p0.trouw = 50;
+
+  engine.waterPoints = [
+    { id: genId('wp'), name: 'Beek in het Dal van Ela', kind: 'spring', x: 0, z: 0, radius: 22, owner: -1, capacity: 100, active: true, droughtTimer: 0 },
+  ];
+
+  // Israelite line on west hill
+  engine.spawnHero('david', 0, -18, 6);
+  for (let i = 0; i < 6; i++) engine.spawnUnit('spearman', 0, -28, -8 + i * 3.5);
+  for (let i = 0; i < 4; i++) engine.spawnUnit('slinger', 0, -32, -5 + i * 3.5);
+
+  // Goliath boss in center + Philistine army on east hill
+  const goliath = engine.spawnHero('goliath', 1, 8, -4);
+  const df = getDiffFactors(engine);
+  goliath.maxHp = Math.round(750 * df.drainMult + 150);
+  goliath.hp = goliath.maxHp;
+  const philCamp = engine.spawnBuilding('barracks', 1, 30, -10, true);
+  for (let i = 0; i < Math.max(4, Math.round(8 * df.countMult)); i++) {
+    engine.spawnUnit(i % 3 === 0 ? 'archer' : 'spearman', 1, 22, -14 + i * 3);
+  }
+
+  engine.missionData = { goliathId: goliath.id, goliathDead: false, campId: philCamp.id };
+  engine.objectives = [
+    { id: 'gol_boss', text: 'Versla de reus Goliat met David’s Slinger!', completed: false, progressText: `${goliath.hp} HP` },
+    { id: 'gol_rout', text: 'Drijf het Filistijnse leger terug en vernietig hun kazerne', completed: false },
+  ];
+  engine.notify('GOLIAT: "Geef mij een man om tegen mij te strijden!" — Gebruik David’s Slinger & Harp!', 'scripture');
+
+  engine.onMissionTick = (eng) => {
+    const md = eng.missionData;
+    const davAlive = eng.units.some((u) => u.heroId === 'david' && u.hp > 0);
+    if (!davAlive) { eng.endGame(1, 'David is gevallen in het dal van Ela.'); return; }
+
+    const gol = eng.units.find((u) => u.id === md.goliathId && u.hp > 0);
+    if (gol) {
+      eng.objectives[0].progressText = `${Math.round(gol.hp)} HP`;
+    } else if (!md.goliathDead) {
+      md.goliathDead = true;
+      eng.objectives[0].completed = true;
+      eng.objectives[0].progressText = 'Verslagen!';
+      eng.onAudioCue?.('ageup');
+      eng.notify('GOLIAT IS GEVALLEN! De Filistijnen verliezen hun moed — val aan!', 'scripture');
+      for (const e of eng.units) if (e.owner === 1) { e.morale = 10; e.hp = Math.round(e.hp * 0.65); }
+      for (const a of eng.units) if (a.owner === 0) { a.morale = 100; a.buffAttackUntil = eng.elapsed + 30; }
+    }
+
+    const campAlive = eng.buildings.some((b) => b.id === md.campId && b.hp > 0);
+    if (md.goliathDead && !campAlive) {
+      eng.objectives[1].completed = true;
+      eng.endGame(0, 'Overwinning in het dal van Ela! David overwon Goliat met slinger en steen.');
+    }
+  };
+}
+
+// ============================================================================
+// SETPIECE 7 — ELIA OP DE BERG KARMEL (1 Koningen 18)
+// ============================================================================
+function setupKarmelMission(engine: GameEngine, mission: MissionDefinition): void {
+  const p0 = engine.players[0];
+  p0.resources = { food: 400, wood: 350, metal: 300, gold: 250 };
+  p0.trouw = 30;
+
+  engine.waterPoints = [
+    { id: genId('wp'), name: 'Middellandse Zee / Bron', kind: 'well', x: -24, z: 18, radius: 18, owner: 0, capacity: 100, active: true, droughtTimer: 0 },
+  ];
+
+  // Elijah's ruined altar on Mount Carmel
+  const altar = engine.spawnBuilding('altar', 0, -6, 6, false);
+  altar.progress = 35;
+  engine.spawnBuilding('town_center', 0, -24, 18, true);
+  engine.spawnHero('elia', 0, -10, 10);
+  for (let i = 0; i < 6; i++) engine.spawnUnit('worker', 0, -16 + i * 2, 12);
+  for (let i = 0; i < 6; i++) engine.spawnUnit('spearman', 0, -12 + i * 2.2, 4);
+  engine.spawnUnit('priest', 0, -12, 14);
+  engine.spawnUnit('priest', 0, -8, 14);
+
+  // Baal shrines on the eastern ridge
+  const s1 = engine.spawnBuilding('altar', 1, 20, -14, true);
+  const s2 = engine.spawnBuilding('tower', 1, 26, -8, true);
+  for (let i = 0; i < 6; i++) engine.spawnUnit('spearman', 1, 18 + (i % 3) * 3, -10 - Math.floor(i / 3) * 3);
+
+  engine.missionData = { altarId: altar.id, shrines: [s1.id, s2.id], waveTimer: 36 * getDiffFactors(engine).waveMult };
+  engine.objectives = [
+    { id: 'kar_altar', text: 'Herbouw het altaar van de HEERE op de Karmel', completed: false, progressText: '35%' },
+    { id: 'kar_fire', text: 'Bereik Trouw ≥ 55 en roep het Vuur van de Karmel af (of vernietig de Baäl-altaren)', completed: false, progressText: 'Trouw 30/55' },
+  ];
+  engine.notify('ELIA: "Hoelang hinkt u nog op twee gedachten?" Herbouw het altaar en bereik Trouw ≥ 55!', 'scripture');
+
+  engine.onMissionTick = (eng, dt) => {
+    const md = eng.missionData;
+    const p = eng.players[0];
+    const eliaAlive = eng.units.some((u) => u.heroId === 'elia' && u.hp > 0);
+    if (!eliaAlive) { eng.endGame(1, 'Elia is omgekomen op de Karmel.'); return; }
+
+    const alt = eng.buildings.find((b) => b.id === md.altarId);
+    if (alt) {
+      eng.objectives[0].progressText = `${Math.round(alt.progress)}%`;
+      if (alt.completed) eng.objectives[0].completed = true;
+    }
+    eng.objectives[1].progressText = `Trouw ${Math.round(p.trouw)}/55`;
+
+    md.waveTimer -= dt;
+    if (md.waveTimer <= 0) {
+      md.waveTimer = 40 * getDiffFactors(eng).waveMult;
+      for (let i = 0; i < Math.max(2, Math.round(3 * getDiffFactors(eng).countMult)); i++) {
+        const u = eng.spawnUnit('spearman', 1, 22 + i * 2, -12);
+        if (alt) { u.state = 'attack'; u.targetEntityId = alt.id; }
+      }
+    }
+
+    if (alt?.completed && p.trouw >= 55) {
+      eng.objectives[1].completed = true;
+      for (const b of eng.buildings) if (md.shrines.includes(b.id)) b.hp = 0;
+      eng.effects.push({ id: genId('fx'), x: alt.x, z: alt.z, color: 0xff8c2b, radius: 18, age: 0, maxAge: 2.0 });
+      eng.endGame(0, 'VUUR VAN DE HEMEL! Het altaar brandt, de profeten van Baäl zijn ontmaskerd en de grote regen breekt de droogte!');
+    }
+  };
+}
+
+// ============================================================================
+// SETPIECE 8 — DOOR DE SCHELFZEE (Exodus 14)
+// ============================================================================
+function setupSchelfzeeMission(engine: GameEngine, mission: MissionDefinition): void {
+  const p0 = engine.players[0];
+  p0.resources = { food: 400, wood: 300, metal: 150, gold: 200 };
+  p0.trouw = 45;
+
+  engine.waterPoints = [
+    { id: genId('wp'), name: 'Oostelijke Oever (Veilig Doel)', kind: 'oasis', x: 42, z: 0, radius: 20, owner: 0, capacity: 100, active: true, droughtTimer: 0 },
+  ];
+
+  // Moses, Aaron, Israelite caravans & escort on west bank (-36, 0)
+  engine.spawnHero('mozes', 0, -28, 0);
+  engine.spawnHero('aaron', 0, -32, 4);
+  for (let i = 0; i < 4; i++) engine.spawnUnit('caravan', 0, -36, -6 + i * 4);
+  for (let i = 0; i < 8; i++) engine.spawnUnit('spearman', 0, -24, -10 + i * 2.8);
+  for (let i = 0; i < 4; i++) engine.spawnUnit('slinger', 0, -26, -6 + i * 4);
+
+  // Pharaoh's chariots pursuing from the far west!
+  const df = getDiffFactors(engine);
+  engine.spawnHero('farao', 1, -56, 0);
+  for (let i = 0; i < Math.max(3, Math.round(6 * df.countMult)); i++) {
+    const ch = engine.spawnUnit('chariot', 1, -54, -12 + i * 4.5);
+    ch.state = 'move'; ch.targetX = 0; ch.targetZ = 0;
+  }
+
+  engine.missionData = { waveTimer: 32 * df.waveMult };
+  engine.objectives = [
+    { id: 'red_cross', text: 'Leid Mozes en minstens 2 karavanen veilig over de rivier naar de oostelijke oever (x > 26)', completed: false, progressText: '0/2 karavanen' },
+  ];
+  engine.notify('MOZES: "Vrees niet, houd stand en zie het heil van de HEERE!" Trek oostwaarts over de doorwaadbare plaats!', 'scripture');
+
+  engine.onMissionTick = (eng, dt) => {
+    const moz = eng.units.find((u) => u.heroId === 'mozes' && u.hp > 0);
+    if (!moz) { eng.endGame(1, 'Mozes is omgekomen aan de Schelfzee.'); return; }
+
+    eng.missionData.waveTimer -= dt;
+    if (eng.missionData.waveTimer <= 0) {
+      eng.missionData.waveTimer = 36 * getDiffFactors(eng).waveMult;
+      for (let i = 0; i < Math.max(2, Math.round(3 * getDiffFactors(eng).countMult)); i++) {
+        const ch = eng.spawnUnit('chariot', 1, -58, -6 + i * 5);
+        ch.state = 'attack'; ch.targetEntityId = moz.id;
+      }
+    }
+
+    const safeCaravans = eng.units.filter((u) => u.owner === 0 && u.defId === 'caravan' && u.x > 26).length;
+    const mozSafe = moz.x > 26;
+    eng.objectives[0].progressText = `${safeCaravans}/2 karavanen ${mozSafe ? '· Mozes over!' : ''}`;
+    if (mozSafe && safeCaravans >= 2) {
+      eng.objectives[0].completed = true;
+      eng.endGame(0, 'DOOR DE SCHELFZEE! Het water sluit zich achter Israël — het volk is vrij!');
+    }
+  };
+}
+
+// ============================================================================
+// SETPIECE 9 — CYRUS NEEMT BABEL (Jesaja 45; Daniël 5)
+// ============================================================================
+function setupBabelValMission(engine: GameEngine, mission: MissionDefinition): void {
+  const p0 = engine.players[0];
+  p0.resources = { food: 650, wood: 550, metal: 450, gold: 500 };
+  p0.trouw = 40;
+  p0.hasIron = true;
+
+  engine.waterPoints = [
+    { id: genId('wp'), name: 'Perzisch Kamp (West)', kind: 'well', x: -38, z: 22, radius: 18, owner: 0, capacity: 100, active: true, droughtTimer: 0 },
+    { id: genId('wp'), name: 'Eufraat-kanaal (Babel)', kind: 'river', x: 24, z: -16, radius: 20, owner: 1, capacity: 100, active: true, droughtTimer: 0 },
+  ];
+
+  // Persian camp with Cyrus & Immortals
+  engine.spawnBuilding('town_center', 0, -38, 22, true);
+  engine.spawnBuilding('barracks', 0, -30, 14, true);
+  engine.spawnBuilding('siege_workshop', 0, -30, 26, true);
+  engine.spawnHero('cyrus_hero', 0, -22, 16);
+  for (let i = 0; i < 6; i++) engine.spawnUnit('worker', 0, -38 + i * 2, 16);
+  for (let i = 0; i < 8; i++) engine.spawnUnit('immortal', 0, -20 + (i % 4) * 2.2, 10 + Math.floor(i / 4) * 2.5);
+  engine.spawnUnit('ram', 0, -24, 10);
+
+  // Mighty Babylon with Ishtar Gate & Wonder
+  const ishtar = engine.spawnBuilding('wonder', 1, 32, -20, true);
+  engine.spawnBuilding('gate', 1, 18, -14, true);
+  engine.spawnBuilding('wall', 1, 18, -8, true);
+  engine.spawnBuilding('wall', 1, 18, -20, true);
+  engine.spawnBuilding('tower', 1, 22, -10, true);
+  engine.spawnBuilding('tower', 1, 22, -18, true);
+  const df = getDiffFactors(engine);
+  for (let i = 0; i < Math.max(4, Math.round(8 * df.countMult)); i++) {
+    engine.spawnUnit(i % 2 === 0 ? 'babylon_lancer' : 'archer', 1, 24 + (i % 3) * 3, -12 - Math.floor(i / 3) * 4);
+  }
+
+  engine.missionData = { ishtarId: ishtar.id };
+  engine.objectives = [
+    { id: 'bab_ishtar', text: 'Steek de Eufraat over en verover de Isjtarpoort van Babel met Cyrus!', completed: false },
+  ];
+  engine.notify('CYRUS DE GROTE: Steek de Eufraat over met de Onsterfelijken en breek de Isjtarpoort open!', 'scripture');
+
+  engine.onMissionTick = (eng) => {
+    const ishtarAlive = eng.buildings.some((b) => b.id === eng.missionData.ishtarId && b.hp > 0);
+    if (!ishtarAlive) {
+      eng.objectives[0].completed = true;
+      eng.endGame(0, 'BABEL IS GEVALLEN! Cyrus vaardigt het decreet uit voor de terugkeer naar Jeruzalem.');
+    }
+  };
+}
+
+// ============================================================================
+// GENERIC TEMPLATE RUNNER FOR ALL OTHER CAMPAIGN MISSIONS
 // ============================================================================
 function setupTemplateMission(engine: GameEngine, mission: MissionDefinition): void {
   const p0 = engine.players[0];
